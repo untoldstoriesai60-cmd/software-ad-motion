@@ -1,8 +1,8 @@
 # Software Ad Motion
 
-**Turn a software ad into editable motion code, then verify it against the reference frame by frame.**
+**Turn a software ad — or any motion design — into editable motion code, then verify it against the reference frame by frame.**
 
-An open-source agent skill for reconstructing product launch videos, SaaS commercials and UI motion. Built on the ideas of Motion2Code and Reanimate, with a workflow specifically for video.
+An open-source agent skill for reconstructing product launch videos, SaaS commercials, UI motion and kinetic typography as editable HTML/SVG. The agent measures colours, positions, timing and easing from the frames instead of guessing, renders deterministically and compares every frame with the original. Built on the ideas of Motion2Code and Reanimate, with a workflow specifically for video.
 
 [Português](README.pt-BR.md) · [Skill](SKILL.md) · [Benchmark](examples/glass/README.md) · [MIT License](LICENSE)
 
@@ -55,17 +55,22 @@ Example prompt:
 Reference video
       |
       v
-Native frames + timestamps
+Native frames + timestamps (explicit colour decoding)
       |
       v
-Measured motion specification
+Measure: zoom, exact colours, element tracking, easing/spring fits
       |
       v
-Editable scenes -> deterministic render
-      |                  |
-      +---- compare <----+
-               |
-         correct + repeat
+Motion specification (per scene, per property)
+      |
+      v
+Editable scenes -> deterministic render (scene or full clip)
+      |                       |
+      +------- compare <------+   every frame, regions, codec noise floor
+                  |
+            diagnose: frames early/late, pixels shifted, font fallback
+                  |
+            correct + repeat, scene by scene
 ```
 
 The agent builds the scene source. The scripts support the workflow; they are not a fully automatic video-to-code model.
@@ -102,11 +107,13 @@ Start with [the editable starter](assets/starter/index.html); open it with `?ref
 
 An independent technical reconstruction test on a 33.633 s reference. All **1,009 frames** were compared at 910 × 512, 30 fps. Final decoded MP4 mean RGB absolute error: **0.040269** (normalized to 0–1); not a fidelity percentage. The comparison did not pass the declared fidelity thresholds. Glass materials and typography remain visibly approximate.
 
+These figures were recorded before the current colour pipeline, noise floor, motion blur and measurement tools existed; the benchmark has not been re-run with them.
+
 [Full benchmark notes and methodology](examples/glass/README.md).
 
 ## Limitations
 
-No automatic recovery of hidden fonts, 3D models or original timelines. Raster crops, missing assets and approximations must be disclosed. A render can be deterministic without visually matching the reference. VFR sources retain timestamped frames; the bundled MP4 encoder supports CFR only.
+No automatic recovery of hidden fonts, 3D models or original timelines; no OCR or font identification (the agent reads zoomed frames and the renderer audits which font was actually used). Raster crops, missing assets and approximations must be disclosed. A render can be deterministic without visually matching the reference. Motion blur is approximated by temporal supersampling. Text rasterization differs between operating systems; the tools are exercised on Linux. VFR sources retain timestamped frames; the bundled MP4 encoder supports CFR only.
 
 ## Credits and licensing
 

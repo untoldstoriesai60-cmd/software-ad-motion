@@ -1,6 +1,6 @@
 # Software Ad Motion
 
-Skill open source para reconstruir anúncios de software como animações editáveis e medir as diferenças quadro a quadro.
+Skill open source para reconstruir anúncios de software — ou qualquer motion design — como animações editáveis em HTML/SVG e medir as diferenças quadro a quadro. O agente mede cores, posições, timing e easing direto dos frames em vez de chutar, renderiza de forma determinística e compara cada frame com o original.
 
 [English](README.md) · [Instruções da skill](SKILL.md) · [Estudo de caso](examples/glass/README.md)
 
@@ -51,7 +51,7 @@ O starter aceita `?ref=caminho/reference.json` para sobrepor a referência em mo
 
 ## Estudo de caso
 
-O teste de 33,633 s teve 1.009 frames comparados, todos nos timestamps originais. O resultado ainda apresentou diferenças no vidro, tipografia e transições. Veja as [métricas e limitações](examples/glass/README.md).
+O teste de 33,633 s teve 1.009 frames comparados, todos nos timestamps originais. O resultado ainda apresentou diferenças no vidro, tipografia e transições. Esses números são anteriores ao pipeline de cor atual, ao piso de ruído, ao motion blur e às ferramentas de medição; o benchmark ainda não foi refeito com eles. Veja as [métricas e limitações](examples/glass/README.md).
 
 ## Créditos
 
