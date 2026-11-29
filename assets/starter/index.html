@@ -4,6 +4,16 @@
   Adapted from Motion2Code's deterministic seek contract and named SVG layers.
   Copyright (c) 2026 Lovis Odin. See references/licenses/Motion2Code.txt.
   No CDN or external assets. The reference ad is never embedded as the result.
+
+  Preview tools (never active with ?external=1, so they never reach a render):
+    index.html?ref=../work/study/reference.json   reference overlay, difference blend
+      o = cycle overlay: difference / 50% onion skin / off
+      space = play/pause, left/right = step one frame (shift = 10), home = start
+    index.html?t=1.25                             still frame at 1.25 s
+  Serve a folder that contains both the project and work/ (for example
+  "python -m http.server" from the workspace root); fetch() does not work on file://.
+  Arial below is a placeholder: render_video.py audits the platform font of every
+  text node. Bundle the real font with @font-face and wait for document.fonts.
 -->
 <html lang="en">
 <head>
@@ -15,6 +25,9 @@
   html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#0b1124; }
   #stage { display:block; width:100vw; height:100vh; }
   text { font-family:Arial,Helvetica,sans-serif; }
+  #ref-overlay { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; mix-blend-mode:difference; }
+  #ref-hud { position:fixed; left:8px; bottom:8px; padding:4px 8px; font:12px/1.4 ui-monospace,monospace;
+             color:#fff; background:rgba(0,0,0,.65); border-radius:4px; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -70,6 +83,7 @@
   const progress = (t, from, to) => clamp((t - from) / (to - from));
   const easeOut = p => 1 - Math.pow(1 - p, 3);
   let currentTime = 0, raf = null, playStarted = 0, playFrom = 0;
+  let onDraw = null;
 
   function attributes(id, values) {
     for (const [name, value] of Object.entries(values)) elements[id].setAttribute(name, value);
@@ -102,6 +116,7 @@
     attributes("cta-button", {opacity:buttonIn});
     attributes("ambient-glow", {cx:320 + 12 * progress(t, 0, DURATION)});
     currentTime = t;
+    if (onDraw) onDraw(t);
   }
 
   function pause() {
@@ -123,6 +138,49 @@
     raf = requestAnimationFrame(tick);
   }
 
+  // Preview-only reference overlay; see the header comment. Not part of the render contract.
+  async function referenceOverlay(url) {
+    const manifestUrl = new URL(url, location.href);
+    const manifest = await (await fetch(manifestUrl)).json();
+    const frames = manifest.frames;
+    const image = document.createElement("img");
+    image.id = "ref-overlay"; image.alt = "";
+    const hud = document.createElement("div");
+    hud.id = "ref-hud";
+    document.body.append(image, hud);
+    const modes = ["difference", "onion", "off"];
+    let mode = 0;
+    const frameAt = t => {
+      let lo = 0, hi = frames.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (frames[mid].time <= t + 1e-9) lo = mid; else hi = mid - 1; }
+      return frames[lo];
+    };
+    const apply = () => {
+      image.style.display = modes[mode] === "off" ? "none" : "block";
+      image.style.mixBlendMode = modes[mode] === "difference" ? "difference" : "normal";
+      image.style.opacity = modes[mode] === "onion" ? ".5" : "1";
+    };
+    onDraw = t => {
+      const frame = frameAt(t);
+      const src = new URL(frame.file, manifestUrl).href;
+      if (image.src !== src) image.src = src;
+      hud.textContent = "t=" + t.toFixed(3) + "s  ref #" + frame.index + "  " + modes[mode] + (raf === null ? "  paused" : "");
+    };
+    addEventListener("keydown", event => {
+      const step = (frames[1] ? frames[1].time - frames[0].time : 1 / 30) * (event.shiftKey ? 10 : 1);
+      if (event.key === "o") { mode = (mode + 1) % modes.length; apply(); }
+      else if (event.key === " ") { if (raf === null) play(currentTime >= DURATION ? 0 : currentTime); else pause(); }
+      else if (event.key === "ArrowRight") seek(Math.min(DURATION, currentTime + step));
+      else if (event.key === "ArrowLeft") seek(Math.max(0, currentTime - step));
+      else if (event.key === "Home") seek(0);
+      else return;
+      event.preventDefault();
+      onDraw(currentTime);
+    });
+    apply();
+    onDraw(currentTime);
+  }
+
   // A paused GSAP timeline can implement this same contract; keep all shots on one clock.
   window.anim = {width:WIDTH, height:HEIGHT, duration:DURATION, loop:false, seek, pause, play, shots:SHOTS};
   async function ready() {
@@ -137,7 +195,8 @@
     const query = new URLSearchParams(location.search);
     if (query.has("t")) seek(Number(query.get("t")));
     document.documentElement.dataset.ready = "1";
-    if (!query.has("external") && !query.has("t")) play(0);
+    if (!query.has("external") && query.has("ref")) await referenceOverlay(query.get("ref"));
+    if (!query.has("external") && !query.has("t") && !query.has("ref")) play(0);
   }
   ready().catch(error => console.error(error));
 })();

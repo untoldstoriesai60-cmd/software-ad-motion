@@ -26,6 +26,8 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from motion_common import MATRIX_CHOICES, RANGE_CHOICES, decode_color_plan
+
 
 def command(args: list[str]) -> str:
     result = subprocess.run(args, capture_output=True, text=True, check=False)
@@ -50,7 +52,7 @@ def ratio(value):
         return None
 
 
-def inspect_video(path: Path) -> tuple[dict, list[dict]]:
+def inspect_video(path: Path, assume_matrix: str | None = None, assume_range: str | None = None) -> tuple[dict, list[dict]]:
     data = json.loads(command([
         "ffprobe", "-v", "error", "-show_streams", "-show_format",
         "-of", "json", str(path),
@@ -97,6 +99,7 @@ def inspect_video(path: Path) -> tuple[dict, list[dict]]:
     duration = times[-1] + last_duration
     tolerance = max(2e-6, tick * 1.1)
     cfr = all(abs(t - i / float(fps)) <= tolerance for i, t in enumerate(times))
+    color_plan = decode_color_plan(video, assume_matrix, assume_range)
     frames = [
         {"index": i, "time": t, "duration": deltas[i] if i < len(deltas) else last_duration,
          "file": f"frames/{i:06d}.png"}
@@ -111,6 +114,7 @@ def inspect_video(path: Path) -> tuple[dict, list[dict]]:
         "coded_width": video.get("width"), "coded_height": video.get("height"),
         "codec": video.get("codec_name"),
         "source_color": {k: video.get(k) for k in ("pix_fmt", "color_space", "color_transfer", "color_primaries", "color_range")},
+        "decode_color": color_plan,
         "audio": [
             {k: s.get(k) for k in ("index", "codec_name", "sample_rate", "channels", "start_time", "duration")}
             for s in data.get("streams", []) if s.get("codec_type") == "audio"
@@ -118,7 +122,7 @@ def inspect_video(path: Path) -> tuple[dict, list[dict]]:
         "normalization": {
             "timestamps": "first video PTS becomes zero; all relative PTS retained",
             "geometry": "FFmpeg autorotation; square pixels; no crop or resize",
-            "pixels": "FFmpeg decoded RGB PNG; source encoding/compression can affect comparison",
+            "pixels": "FFmpeg RGB24 PNG through the explicit decode_color conversion; source compression can affect comparison",
             "resampled": False,
         },
         "frames": frames,
@@ -186,7 +190,8 @@ def study(manifest: dict, out: Path, interval: float, cut_threshold: float):
         "palette_estimates": [{"hex": "#%02x%02x%02x" % color, "sample_fraction": count / max(1, sample_count)}
                               for color, count in palette.most_common(16)],
         "notes": ["Fast movement, flashes and dissolves can resemble cuts.",
-                  "Read original PNG pixels for exact color samples; palette bins are estimates.",
+                  "Palette bins are 16-level estimates; use sample_color.py for exact colours.",
+                  "Use inspect_frame.py to zoom; contact-sheet thumbnails hide small text and pixel offsets.",
                   "Inspect all scene boundaries and motion intervals at native frame rate.",
                   "No OCR, object tracking or font identification is claimed by this script."],
     }
@@ -199,6 +204,9 @@ def main():
     parser.add_argument("--sample-interval", type=float, default=0.25)
     parser.add_argument("--cut-threshold", type=float, default=0.18)
     parser.add_argument("--probe-only", action="store_true", help="write timing metadata only, no images")
+    parser.add_argument("--assume-matrix", choices=MATRIX_CHOICES,
+                        help="YUV matrix for an untagged or mistagged source (default: stream tag, else BT.709 for >=720p, BT.601 below)")
+    parser.add_argument("--assume-range", choices=RANGE_CHOICES, help="YUV range for an untagged source (default: tag, else tv/limited)")
     args = parser.parse_args()
     if args.sample_interval <= 0 or not 0 < args.cut_threshold <= 1:
         parser.error("sample interval must be positive and cut threshold in (0, 1].")
@@ -212,7 +220,12 @@ def main():
     if out.exists() and any(out.iterdir()):
         parser.error("Output directory is not empty. Use a new directory to preserve earlier evidence.")
     out.mkdir(parents=True, exist_ok=True)
-    info, _ = inspect_video(source)
+    info, _ = inspect_video(source, args.assume_matrix, args.assume_range)
+    plan = info["decode_color"]
+    if plan.get("matrix_assumed") or plan.get("range_assumed"):
+        print(f"warning: colour conversion assumed ({plan.get('matrix_reason', 'range')}: matrix={plan['matrix']}, "
+              f"range={plan['range']}). Verify a known brand/UI colour; override with --assume-matrix/--assume-range.",
+              file=sys.stderr)
     if args.probe_only:
         info["status"] = "probe-only-no-frames"
         (out / "probe.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
@@ -223,6 +236,7 @@ def main():
     print(f"Decoding {info['frame_count']} frames; native timestamps retained.", flush=True)
     command([
         "ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-map", "0:v:0",
+        "-vf", info["decode_color"]["filter"],
         "-fps_mode", "passthrough", "-start_number", "0", "-threads", "1",
         str(frame_dir / "%06d.png"),
     ])
@@ -240,6 +254,7 @@ def main():
     (out / "analysis.json").write_text(json.dumps(analysis, indent=2), encoding="utf-8")
     print(json.dumps({"manifest": str(out / "reference.json"), "frames": len(files),
                       "duration": info["duration"], "fps": info["fps"], "variable_frame_rate": info["variable_frame_rate"],
+                      "decode_color": {k: info["decode_color"].get(k) for k in ("matrix", "range", "matrix_assumed", "range_assumed")},
                       "sheets": analysis["contact_sheets"], "cut_candidates": len(analysis["cut_candidates"])}, indent=2))
 
 

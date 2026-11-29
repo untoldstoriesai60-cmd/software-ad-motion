@@ -18,11 +18,12 @@ This technical comparison uses selected excerpts to illustrate motion, typograph
 
 ## What it does
 
-- Decodes every source frame at its presentation timestamp, preserving geometry and duration.
-- Guides an agent through measured shot decomposition, text, UI layers, camera motion and easing.
+- Decodes every source frame at its presentation timestamp with an explicit, recorded colour conversion (BT.709/BT.601, tagged or assumed), preserving geometry and duration.
+- Gives the agent measuring instruments instead of eyeballing: native-resolution zoom with pixel rulers, exact colour sampling, subpixel element tracking, easing and spring fitting.
 - Reconstructs editable HTML/DOM/SVG scenes with a deterministic seek contract.
-- Renders the reconstruction at the source timestamps, with MP4 export for constant-frame-rate references.
-- Measures RGB errors for the whole frame and named regions; produces an HTML report and worst-frame difference images.
+- Renders at the source timestamps — whole clip or one scene, in parallel, with optional motion blur and supersampling — audits which font actually rendered each text node, and exports a tagged BT.709 MP4 for constant-frame-rate references.
+- Compares every frame and named regions against a codec noise floor; the HTML report has an error timeline, per-scene error maps and worst-frame differences.
+- Diagnoses *why* a scene is off: how many frames early or late, how many pixels shifted.
 - Iterates on the largest measured discrepancies rather than promising a pixel-perfect result.
 
 ## Install
@@ -36,7 +37,13 @@ python -m pip install -r scripts/requirements.txt
 python -m playwright install chromium
 ```
 
-Install FFmpeg and ffprobe and ensure both are on PATH. Make the cloned folder available to your agent as a skill (or copy it into your agent's skills directory, according to its installation instructions). The entrypoint is [SKILL.md](SKILL.md).
+Install FFmpeg and ffprobe and ensure both are on PATH, then check the toolchain (about one minute):
+
+```bash
+python scripts/selftest.py
+```
+
+Make the folder available to your agent as a skill. For Claude Code, clone or copy it to `~/.claude/skills/software-ad-motion` (all projects) or `.claude/skills/software-ad-motion` (one project). Other agents: follow their skill installation instructions; `agents/openai.yaml` holds the OpenAI/Codex metadata. The entrypoint is [SKILL.md](SKILL.md).
 
 Example prompt:
 
@@ -65,11 +72,31 @@ The agent builds the scene source. The scripts support the workflow; they are no
 
 ```bash
 python scripts/analyze_video.py reference.mp4 --out work/study
-python scripts/render_video.py project/index.html --reference work/study/reference.json --out work/render --mp4 output/ad.mp4
-python scripts/compare_frames.py work/study/reference.json work/render/frames.json --out work/compare
+python scripts/inspect_frame.py work/study/reference.json --frame 120 --box 40,30,260,60 --out work/look/logo.png
+python scripts/sample_color.py work/study/reference.json --frame 120 --box 600,300,40,20
+python scripts/track_element.py work/study/reference.json --template-frame 140 --box 610,380,300,90 \
+  --frames 100:160 --out work/track/card.json --series-dir work/series/card
+python scripts/fit_easing.py work/series/card/cy.json --out work/easing/card-y.json
+python scripts/render_video.py project/index.html --reference work/study/reference.json --out work/render --workers 4
+python scripts/compare_frames.py work/study/reference.json work/render/frames.json \
+  --spec motion-spec.json --regions regions.json --noise-floor --out work/compare
+python scripts/diagnose_offsets.py work/study/reference.json work/render/frames.json --spec motion-spec.json --out work/offsets.json
+python scripts/render_video.py project/index.html --reference work/study/reference.json --out work/final --mp4 output/ad.mp4
 ```
 
-Start with [the editable starter](assets/starter/index.html). See [runtime and verification contracts](references/runtime-and-verification.md) and [the reconstruction workflow](references/software-ad-workflow.md).
+| Script | Purpose |
+|---|---|
+| `analyze_video.py` | Every frame at its timestamp, explicit colour decoding, contact sheets, cut candidates |
+| `inspect_frame.py` | Zoom with pixel rulers; reference / render / difference side by side |
+| `sample_color.py` | Exact colours; luma or opacity series for fades |
+| `track_element.py` | Subpixel position/scale per frame; series for easing; render-vs-reference px error |
+| `fit_easing.py` | Cubic-Bezier (incl. After Effects Easy Ease) and damped-spring fits |
+| `render_video.py` | Deterministic render: partial ranges, workers, motion blur, supersampling, font audit, tagged MP4 |
+| `compare_frames.py` | Strict comparison, codec noise floor, SSIM, scene error maps, timeline, worst frames |
+| `diagnose_offsets.py` | Frames early/late and pixel shift per scene and region |
+| `selftest.py` | End-to-end check of all tools on the starter with known answers |
+
+Start with [the editable starter](assets/starter/index.html); open it with `?ref=path/to/reference.json` to overlay the reference in difference mode while tuning. See [runtime and verification contracts](references/runtime-and-verification.md), [the reconstruction workflow](references/software-ad-workflow.md) and [After Effects → web](references/after-effects-to-web.md).
 
 ## Real-ad benchmark: Glass
 

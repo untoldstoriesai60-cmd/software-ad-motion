@@ -42,3 +42,5 @@ Worst pre-compression frame: 86 (2.867 s), during the opening exit. The departme
 The reconstruction was authored in HTML/SVG/JavaScript. Because Chromium was unavailable in the test environment, its MP4 was rendered through Sharp/librsvg; the HTML browser preview was not independently verified. Original and delivered decoded audio matched in the private test; audio is not included here.
 
 These figures are recorded results of the previous reconstruction run, not a claim of a new execution or independent replication by this repository. The demo is evidence of a measured reconstruction workflow, not pixel equality.
+
+These figures were produced before the toolchain gained explicit colour conversion (tagged BT.709 decoding/encoding), the codec noise floor, motion blur and the measurement tools; the benchmark has not been re-run with them.

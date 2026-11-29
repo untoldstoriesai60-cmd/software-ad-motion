@@ -10,6 +10,16 @@ Treat camera motion and object motion separately. If an entire dashboard scales,
 
 For typography, record exact words, line breaks, font file, weight, letter spacing, line height, alignment, reveal mask, per-word/per-letter timing and whether motion blur is present. Font substitution can change layout in every frame. Record missing font evidence rather than guessing its identity as fact.
 
+### Identifying and matching a font
+
+1. Zoom the largest clean sample of each typeface at native resolution: `inspect_frame.py --box ... --scale 6`. Note distinguishing glyphs (`a g R Q G y t f 1 3 7`, `@`, `&`), x-height to cap-height ratio, terminals (flat/angled/rounded), aperture and numeral style.
+2. Build candidates from evidence: fonts the user supplies; the brand's website stylesheet (`font-family` / `@font-face`) when the user can share it; then common product/SaaS faces (Inter, SF Pro, Geist, Söhne, GT America/Walsheim, Circular, Manrope, Satoshi, General Sans, DM Sans, Plus Jakarta Sans, IBM Plex Sans, Roboto). Only use font files the user may legally use.
+3. Make a scratch scene that renders the exact reference string with each candidate at the measured cap height, render one frame (`render_video.py --frames N:N+1`) and compare the text box with `inspect_frame.py --candidate` and region MAE. Keep the lowest error, then tune size, weight, letter spacing and baseline in that order.
+4. Load it with `@font-face` from a local file and wait for `document.fonts`. The renderer's font audit (`render.fonts` in `frames.json`) must show that face rendering the text; use `--strict-fonts` once settled.
+5. If no candidate matches, use the closest one and report the substitution and its measured region error.
+
+Sizes: measure cap height or x-height in pixels from the zoomed ruler and convert with the candidate's metrics (cap height ≈ 0.7 em for most grotesques; check the actual font) rather than guessing `font-size`.
+
 For product interfaces, record real screen state: tabs, rows, cards, chart shapes, numbers, icons, focus, selection, cursor, tooltips and transitions. Do not replace legible UI with generic placeholders. If a small item cannot be read, mark uncertainty and inspect neighboring frames at original resolution. A static crop can preserve a complex panel, but makes that panel's internal contents raster rather than semantically editable.
 
 ## Motion specification
@@ -66,11 +76,20 @@ Create `regions.json` as a JSON array. Boxes use output pixels and must fit insi
 ]
 ```
 
-Measure event timing from actual frames. A side-by-side temporal difference does not automatically identify each event's timestamp. Compare the motion-spec event table explicitly, and use trajectory samples where the easing matters. Do not imply the tool performed OCR/object tracking when an agent measured these by viewing frames.
+Measure event timing from actual frames. A side-by-side temporal difference does not automatically identify each event's timestamp. Compare the motion-spec event table explicitly, and use trajectory samples where the easing matters.
+
+Measurement tools and what they actually do:
+
+- `track_element.py`: normalized cross-correlation of one template crop; subpixel position and optional scale. It does not segment objects, read text or follow shape changes; its score says how much to trust each frame.
+- `sample_color.py`: exact decoded pixel values (median for boxes) and opacity estimates over a flat background.
+- `diagnose_offsets.py`: best frame shift per scene (thumbnail MAE) and phase-correlation pixel shift per region. Diagnostic only.
+- No tool performs OCR or font identification; say when text or fonts were read by viewing zoomed frames.
+
+Use the spec's scenes with `compare_frames.py --spec` and `diagnose_offsets.py --spec` so reports and diagnoses line up with the scenes you edit.
 
 ## Easing and effects
 
-Fit one scalar property at a time from at least four ordered `[milliseconds, value]` samples. For overshooting motion, include the peak and the settle; the first and last frame alone are insufficient. Cubic curves do not represent every spring, bounce, multi-stage or physics path. If a fit is poor, implement a physically defined or piecewise curve and compare the complete sampled trajectory. Preserve seeded noise and deterministic particles.
+Fit one scalar property at a time from at least four ordered `[milliseconds, value]` samples, ideally every frame of the move from `track_element.py` or `sample_color.py` series. For overshooting motion, include the peak and the settle; the first and last frame alone are insufficient. The fitter tries named cubic curves (including After Effects Easy Ease), a refined custom cubic and a damped spring. Multi-stage moves need one fit per stage. If a fit is still poor, implement a physically defined or piecewise curve and compare the complete sampled trajectory with `track_element.py --candidate`. Preserve seeded noise and deterministic particles.
 
 Match gradients, shadows, blur and film grain only when observed. Fix geometry and timing before attempting to reduce high-frequency noise. Compression artifacts are a reason to report the metric's limits, not a reason to erase real details.
 
