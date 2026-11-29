@@ -4,6 +4,16 @@ Skill open source para reconstruir anúncios de software como animações editá
 
 [English](README.md) · [Instruções da skill](SKILL.md) · [Estudo de caso](examples/glass/README.md)
 
+## Demonstração lado a lado
+
+![Original da Ramp à esquerda e reconstrução independente à direita](examples/glass/glass-comparison.gif)
+
+*Três trechos de um segundo, nos mesmos timestamps da referência. GIF a 10 fps; [MP4 comparativo sem áudio](examples/glass/glass-comparison.mp4) com os 90 frames dos trechos a 30 fps.*
+
+[Publicação original da Ramp](https://x.com/rampglass/status/2124885462921904233) · [Métricas e diferenças restantes](examples/glass/README.md)
+
+Os trechos de terceiros não são abrangidos pela licença MIT do código. Demonstração técnica independente, sem vínculo com a Ramp.
+
 ## Instalação
 
 ```bash

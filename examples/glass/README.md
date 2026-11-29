@@ -2,6 +2,14 @@
 
 Technical evaluation of a real software advertisement supplied as a reference. The original is credited to Ramp as identified for the test; this is not a Ramp project or an endorsed release. The full original, reconstructed video, soundtrack and extracted third-party assets are not redistributed with the MIT-licensed skill.
 
+## Visual evidence
+
+![Original vs reconstruction, synchronized excerpts](glass-comparison.gif)
+
+[Silent MP4, 960 × 318, 30 fps](glass-comparison.mp4) · [Original launch post](https://x.com/rampglass/status/2124885462921904233)
+
+The comparison shows source frame intervals 58–87 (1.933–2.900 s), 237–266 (7.900–8.867 s), and 615–644 (20.500–21.467 s), with the original on the left and reconstruction on the right. The GIF samples every third frame at 10 fps; the MP4 retains all 90 selected frame pairs at 30 fps. Each excerpt is exactly one second; cuts between excerpts are not original transitions. Both displays are resized for presentation only, not for the reported numeric metrics. No original audio is included. These limited excerpts illustrate the measured discrepancies and remain third-party material outside the software license.
+
 ## Protocol
 
 - Native dimensions: 910 × 512.

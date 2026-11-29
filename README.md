@@ -6,6 +6,16 @@ An open-source agent skill for reconstructing product launch videos, SaaS commer
 
 [Português](README.pt-BR.md) · [Skill](SKILL.md) · [Benchmark](examples/glass/README.md) · [MIT License](LICENSE)
 
+## Side-by-side demo
+
+![Glass by Ramp original on the left; Software Ad Motion reconstruction on the right](examples/glass/glass-comparison.gif)
+
+*Three one-second excerpts, sampled at identical source timestamps. Left: original by Ramp. Right: independent editable reconstruction. The GIF is a preview at 10 fps; the [silent comparison MP4](examples/glass/glass-comparison.mp4) retains all 90 frames of these excerpts at 30 fps.*
+
+[Watch the original launch on X](https://x.com/rampglass/status/2124885462921904233) · [Benchmark and residual differences](examples/glass/README.md)
+
+This technical comparison uses selected excerpts to illustrate motion, typography and remaining errors. It is not an endorsed or pixel-perfect reproduction. Third-party media is not covered by the MIT license.
+
 ## What it does
 
 - Decodes every source frame at its presentation timestamp, preserving geometry and duration.
