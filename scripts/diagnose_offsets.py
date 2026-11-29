@@ -12,6 +12,11 @@ of the whole frame and of each active region with phase correlation, at the
 best-matching frame pair: "dx = +3" means candidate content sits 3 px right of the
 reference, so move it 3 px left.
 
+It also compares how sharp moving edges are (90th-percentile edge step inside moving
+pixels, render / reference). A render much sharper than the reference on moving
+edges usually lacks motion blur or has harder edges than soft/translucent source
+shapes; a much softer one has too much blur.
+
 This is a diagnosis to direct the next fix. It never changes the comparison:
 compare_frames.py still evaluates every frame at the original timestamps.
 Static windows have no measurable timing; low peak values mean the content
@@ -28,7 +33,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from motion_common import load_manifest, luma, read_rgb
+from motion_common import load_manifest, luma, moving_edge_sharpness, read_rgb, sharpness_advice, sharpness_verdict
 
 
 def thumbnail_luma(path, width_limit):
@@ -107,6 +112,7 @@ def main():
                 ref_thumbs[i] = thumbnail_luma(ref_by[i]["_path"], args.thumb_width)
             return ref_thumbs[i]
 
+        blur_samples = (candidate.get("render") or {}).get("motion_blur", {}).get("samples")
         results = []
         for win in windows(reference, args.spec, args.window):
             indices = [f["index"] for f in candidate["frames"] if win["start"] <= f["time"] < win["end"] and f["index"] in ref_by]
@@ -159,6 +165,17 @@ def main():
                                           "reliable": found[2] > 0.15})
             if region_shifts:
                 entry["spatial"]["regions"] = region_shifts
+            # Moving-edge sharpness on up to 12 consecutive full-resolution pairs.
+            consecutive = [i for i in indices if i - 1 in cand_by and i - 1 in ref_by]
+            picks = consecutive if len(consecutive) <= 12 else [consecutive[round(k * (len(consecutive) - 1) / 11)] for k in range(12)]
+            ref_values, cand_values = [], []
+            for i in picks:
+                ref_values.append(moving_edge_sharpness(luma(read_rgb(ref_by[i - 1]["_path"])), luma(read_rgb(ref_by[i]["_path"]))))
+                cand_values.append(moving_edge_sharpness(luma(read_rgb(cand_by[i - 1]["_path"])), luma(read_rgb(cand_by[i]["_path"]))))
+            entry["motion_sharpness"] = sharpness_verdict(ref_values, cand_values, min_frames=4)
+            advice = sharpness_advice(win["id"], entry["motion_sharpness"], blur_samples)
+            if advice:
+                entry["motion_sharpness"]["advice"] = advice
             results.append(entry)
         report = {
             "schema_version": 1,
@@ -166,7 +183,8 @@ def main():
             "conventions": {
                 "candidate_early_by_frames": "k > 0: candidate frame i matches reference frame i+k (move animation later); k < 0: candidate is late",
                 "dx_dy": "candidate content position minus reference, in source pixels; move the candidate by (-dx, -dy)",
-                "peak": "phase-correlation peak in 0..1; below about 0.15 the shift is unreliable (content differs, not just moved)",
+"peak": "phase-correlation peak in 0..1; below about 0.15 the shift is unreliable (content differs, not just moved)",
+                "motion_sharpness.ratio": "render / reference moving-edge sharpness; > 1.3 missing motion blur or edges too hard, < 0.75 too blurred",
             },
             "diagnostic_only": True,
             "windows": results,
@@ -178,6 +196,9 @@ def main():
             spatial = entry.get("spatial", {}).get("full_frame")
             where = f" frame shift dx={spatial['dx']:+.2f} dy={spatial['dy']:+.2f} (peak {spatial['peak']:.2f})" if spatial else ""
             print(f"{entry['id']:<24} {entry.get('status', ''):<28} early_by={entry.get('candidate_early_by_frames', 0):+d}{where}")
+            sharp = entry.get("motion_sharpness", {})
+            if sharp.get("advice"):
+                print("    " + sharp["advice"])
             for region in entry.get("spatial", {}).get("regions", []):
                 print(f"    region {region['name']}: dx={region['dx']:+.2f} dy={region['dy']:+.2f} peak={region['peak']:.2f}")
         print(f"wrote {out.resolve()}")

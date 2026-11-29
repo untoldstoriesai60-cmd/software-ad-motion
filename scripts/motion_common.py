@@ -224,3 +224,57 @@ def ssim_luma(a: np.ndarray, b: np.ndarray, window: int = 8) -> float:
 
 def finite(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+# Motion-sharpness check: a compositor's motion blur and soft translucent edges make
+# moving edges in the reference much shallower than in a frame-by-frame browser render.
+MOVING_PIXEL_DELTA = 10.0      # 8-bit luma change that marks a pixel as moving
+MOVING_MIN_FRACTION = 0.005    # ignore frame pairs where less than 0.5 % of pixels move
+SHARPNESS_TOO_SHARP = 1.3      # candidate / reference above this: missing blur or hard edges
+SHARPNESS_TOO_SOFT = 0.75      # below this: candidate is blurrier than the reference
+
+
+def edge_strength(luma_image: np.ndarray) -> np.ndarray:
+    """Per-pixel max of horizontal/vertical luma steps (same shape minus one row/column)."""
+    gx = np.abs(np.diff(luma_image, axis=1))[:-1, :]
+    gy = np.abs(np.diff(luma_image, axis=0))[:, :-1]
+    return np.maximum(gx, gy)
+
+
+def moving_edge_sharpness(previous: np.ndarray, current: np.ndarray) -> float | None:
+    """90th-percentile edge strength inside the pixels that moved since the previous frame.
+
+    Inputs are RGB uint8 or luma float arrays. Returns None when too little moves.
+    """
+    a = luma(previous) if previous.ndim == 3 else previous.astype(np.float64)
+    b = luma(current) if current.ndim == 3 else current.astype(np.float64)
+    moving = (np.abs(b - a) > MOVING_PIXEL_DELTA)[:-1, :-1]
+    if moving.mean() < MOVING_MIN_FRACTION:
+        return None
+    return float(np.percentile(edge_strength(b)[moving], 90))
+
+
+def sharpness_verdict(reference_values: list[float], candidate_values: list[float], min_frames: int = 5) -> dict:
+    """Compare moving-edge sharpness over paired frames of one scene/window."""
+    pairs = [(r, c) for r, c in zip(reference_values, candidate_values) if r is not None and c is not None and r > 1e-6]
+    if len(pairs) < min_frames:
+        return {"frames": len(pairs), "status": "not-enough-motion"}
+    reference = float(np.mean([r for r, _ in pairs]))
+    candidate = float(np.mean([c for _, c in pairs]))
+    ratio = candidate / max(reference, 1e-6)
+    status = ("candidate-too-sharp" if ratio > SHARPNESS_TOO_SHARP
+              else "candidate-too-soft" if ratio < SHARPNESS_TOO_SOFT else "ok")
+    return {"frames": len(pairs), "reference": round(reference, 2), "candidate": round(candidate, 2),
+            "ratio": round(ratio, 3), "status": status}
+
+
+def sharpness_advice(scene_id: str, verdict: dict, motion_blur_samples: int | None = None) -> str | None:
+    if verdict.get("status") == "candidate-too-sharp":
+        tip = ("increase --motion-blur-samples or --shutter-angle" if motion_blur_samples and motion_blur_samples > 1
+               else "try render_video.py --motion-blur-samples 12 --shutter-angle 180")
+        return (f"{scene_id}: render is {verdict['ratio']:.1f}x sharper than the reference on moving edges "
+                f"-> probably missing motion blur or edges harder than the source (soft/translucent shapes); {tip}")
+    if verdict.get("status") == "candidate-too-soft":
+        return (f"{scene_id}: render is {1 / verdict['ratio']:.1f}x softer than the reference on moving edges "
+                f"-> too much motion blur/shutter angle or blurred layers; reduce them")
+    return None

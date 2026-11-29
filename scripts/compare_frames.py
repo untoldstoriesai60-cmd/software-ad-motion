@@ -39,7 +39,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from motion_common import delivery_decode_filter, delivery_encode_args, parse_index_range, ssim_luma
+from motion_common import (delivery_decode_filter, delivery_encode_args, luma, moving_edge_sharpness,
+                           parse_index_range, sharpness_advice, sharpness_verdict, ssim_luma)
 
 
 DEFAULT_THRESHOLDS = {
@@ -397,18 +398,26 @@ def report_html(report, timeline):
     esc = html.escape
     def value(number):
         return "n/a" if number is None else f"{number:.6f}" if isinstance(number, float) else esc(str(number))
+    def sharp(scene):
+        verdict = scene.get("motion_sharpness") or {}
+        if "ratio" not in verdict:
+            return "n/a"
+        flag = {"candidate-too-sharp": " ⚠ too sharp", "candidate-too-soft": " ⚠ too soft"}.get(verdict["status"], "")
+        return f"{verdict['ratio']:.2f}×{flag}"
     def link(scene):
         return f"<a href='{esc(scene['error_map'], quote=True)}'>map</a>" if scene.get("error_map") else ""
     gates = "".join(f"<tr><td>{esc(g['name'])}</td><td>{value(g['value'])}</td><td>{value(g.get('floor'))}</td><td>{value(g['limit'])}</td><td>{'PASS' if g['pass'] else 'FAIL'}</td></tr>" for g in report.get("gates", []))
     errors = "".join(f"<li>{esc(error)}</li>" for error in report.get("validity_errors", [])) or "<li>No manifest or coverage errors.</li>"
     regions = "".join(f"<tr><td>{esc(r['name'])}</td><td>{r['summary']['compared_frames']}</td><td>{value(r['summary']['mean_mae'])}</td><td>{value(r['summary']['worst_mae'])}</td><td>{value(r['summary'].get('mean_ssim'))}</td></tr>" for r in report.get("regions", []))
-    scenes = "".join(f"<tr><td>{esc(s['id'])}</td><td>{s['start']:.3f}–{s['end']:.3f}s</td><td>{s['summary']['compared_frames']}</td><td>{value(s['summary']['mean_mae'])}</td><td>{value(s['summary']['worst_mae'])}</td><td>{value(s['summary'].get('mean_ssim'))}</td><td>{link(s)}</td></tr>" for s in report.get("scenes", []))
+    scenes = "".join(f"<tr><td>{esc(s['id'])}</td><td>{s['start']:.3f}–{s['end']:.3f}s</td><td>{s['summary']['compared_frames']}</td><td>{value(s['summary']['mean_mae'])}</td><td>{value(s['summary']['worst_mae'])}</td><td>{value(s['summary'].get('mean_ssim'))}</td><td>{sharp(s)}</td><td>{link(s)}</td></tr>" for s in report.get("scenes", []))
     maps = "".join(f"<figure><img src='{esc(s['error_map'], quote=True)}' alt='Mean error map for {esc(s['id'])}'><figcaption>{esc(s['id'])}: mean per-pixel error over the scene (left) on the scene's middle reference frame (right). Persistent bright areas are layout, colour or typography errors rather than timing.</figcaption></figure>" for s in report.get("scenes", []) if s.get("error_map"))
     images = "".join(f"<section><h3>Frame {e['index']} at {e['time']:.6f}s</h3><p>Raw MAE: {e['mae']:.6f}</p><img src='{esc(e['pair'], quote=True)}' alt='Reference and candidate at the same time'><div class='images'><figure><img src='{esc(e['overlay'], quote=True)}' alt='50 percent overlay'><figcaption>50% overlay</figcaption></figure><figure><img src='{esc(e['difference'], quote=True)}' alt='Absolute difference heat map'><figcaption>Maximum channel difference ×4 (red → yellow → white); black = equal.</figcaption></figure></div></section>" for e in report.get("evidence", []))
     floor = report.get("noise_floor")
     floor_text = (f"<p>Codec noise floor ({esc(floor['method'])}): mean MAE {value(floor['summary']['mean_mae'])}, mean changed fraction {value(floor['summary']['mean_changed_pixel_fraction'])}. Gates use <em>limit + floor</em>.</p>" if floor else "<p>No codec noise floor was measured (use <code>--noise-floor</code>); gates are absolute.</p>")
     partial = "<p><strong>Partial comparison for iteration only — not a final result.</strong></p>" if report.get("partial") else ""
-    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion reconstruction comparison</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:1200px;margin:40px auto;padding:0 24px;background:#101218;color:#edf0f6}h1,h2,h3{line-height:1.2}section{margin:32px 0;padding:20px;background:#181c25;border-radius:12px}table{border-collapse:collapse;width:100%;margin:16px 0}td,th{text-align:left;padding:10px;border-bottom:1px solid #3a4050}img{display:block;width:100%;height:auto;border:1px solid #3a4050}.images{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:12px 0}small,figcaption{color:#bcc5d8}code{overflow-wrap:anywhere}a{color:#9cc0ff}@media(max-width:650px){.images{grid-template-columns:1fr}}</style>""" + f"""<h1>Motion reconstruction comparison</h1>{partial}<p><strong>{esc(report.get('verdict','invalid_comparison'))}</strong></p><p>Exact decoded RGB equality: <strong>{report.get('exact_rgb_match',False)}</strong>. Within declared tolerances: <strong>{report.get('within_tolerances',False)}</strong>.</p><p>Human review is required. Provisional tolerances are engineering defaults, not a calibrated perceptual score. No frames are resized, time-warped or automatically aligned.</p><p>Reference: <code>{esc(report.get('reference_path',''))}</code><br>Candidate: <code>{esc(report.get('candidate_path',''))}</code></p><h2>Error over time</h2>{timeline}<h2>Coverage and validity</h2><ul>{errors}</ul><p>Compared frames: {report.get('summary',{}).get('compared_frames',0)} / {report.get('reference_frame_count',0)} reference frames; candidate frame count: {report.get('candidate_frame_count',0)}.</p>{floor_text}<h2>Gates</h2><table><tr><th>Metric</th><th>Observed</th><th>Codec floor</th><th>Maximum</th><th>Result</th></tr>{gates}</table><p>MAE is mean absolute RGB channel error divided by 255. Changed fraction counts pixels exceeding the declared per-channel tolerance. SSIM is luma structural similarity (1 = identical), a diagnostic. Temporal difference error compares signed frame-to-frame changes and is divided by 510; it does not prove matching easing or object trajectories.</p><h2>Scenes</h2><table><tr><th>Scene</th><th>Time</th><th>Frames</th><th>Mean MAE</th><th>Worst MAE</th><th>Mean SSIM</th><th>Error map</th></tr>{scenes}</table>{maps}<h2>Regions</h2><table><tr><th>Region</th><th>Frames</th><th>Mean MAE</th><th>Worst MAE</th><th>Mean SSIM</th></tr>{regions}</table><h2>Worst observed frames</h2>{images or '<p>No valid image pairs were available.</p>'}<p>Full measurements and thresholds: <a href="report.json">report.json</a>.</p></html>"""
+    warning_items = "".join(f"<li>{esc(w)}</li>" for w in report.get("warnings", []))
+    partial += f"<section><h2>Warnings</h2><ul>{warning_items}</ul></section>" if warning_items else ""
+    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Motion reconstruction comparison</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:1200px;margin:40px auto;padding:0 24px;background:#101218;color:#edf0f6}h1,h2,h3{line-height:1.2}section{margin:32px 0;padding:20px;background:#181c25;border-radius:12px}table{border-collapse:collapse;width:100%;margin:16px 0}td,th{text-align:left;padding:10px;border-bottom:1px solid #3a4050}img{display:block;width:100%;height:auto;border:1px solid #3a4050}.images{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:12px 0}small,figcaption{color:#bcc5d8}code{overflow-wrap:anywhere}a{color:#9cc0ff}@media(max-width:650px){.images{grid-template-columns:1fr}}</style>""" + f"""<h1>Motion reconstruction comparison</h1>{partial}<p><strong>{esc(report.get('verdict','invalid_comparison'))}</strong></p><p>Exact decoded RGB equality: <strong>{report.get('exact_rgb_match',False)}</strong>. Within declared tolerances: <strong>{report.get('within_tolerances',False)}</strong>.</p><p>Human review is required. Provisional tolerances are engineering defaults, not a calibrated perceptual score. No frames are resized, time-warped or automatically aligned.</p><p>Reference: <code>{esc(report.get('reference_path',''))}</code><br>Candidate: <code>{esc(report.get('candidate_path',''))}</code></p><h2>Error over time</h2>{timeline}<h2>Coverage and validity</h2><ul>{errors}</ul><p>Compared frames: {report.get('summary',{}).get('compared_frames',0)} / {report.get('reference_frame_count',0)} reference frames; candidate frame count: {report.get('candidate_frame_count',0)}.</p>{floor_text}<h2>Gates</h2><table><tr><th>Metric</th><th>Observed</th><th>Codec floor</th><th>Maximum</th><th>Result</th></tr>{gates}</table><p>MAE is mean absolute RGB channel error divided by 255. Changed fraction counts pixels exceeding the declared per-channel tolerance. SSIM is luma structural similarity (1 = identical), a diagnostic. Temporal difference error compares signed frame-to-frame changes and is divided by 510; it does not prove matching easing or object trajectories.</p><h2>Scenes</h2><table><tr><th>Scene</th><th>Time</th><th>Frames</th><th>Mean MAE</th><th>Worst MAE</th><th>Mean SSIM</th><th>Moving-edge sharpness (render / reference)</th><th>Error map</th></tr>{scenes}</table>{maps}<h2>Regions</h2><table><tr><th>Region</th><th>Frames</th><th>Mean MAE</th><th>Worst MAE</th><th>Mean SSIM</th></tr>{regions}</table><h2>Worst observed frames</h2>{images or '<p>No valid image pairs were available.</p>'}<p>Full measurements and thresholds: <a href="report.json">report.json</a>.</p></html>"""
 
 
 def write_report(out, report, timeline=""):
@@ -471,7 +480,8 @@ def compare(args):
         regions = read_regions(args.regions, width, height, reference["duration"], tolerance)
         scenes = read_scenes(args.spec, reference["duration"])
         for scene in scenes:
-            scene.update(samples=[], _accumulator=None, _count=0, _middle=None)
+            scene.update(samples=[], _accumulator=None, _count=0, _middle=None, _sharp_ref=[], _sharp_cand=[])
+        previous_ref_luma = previous_cand_luma = None
         samples = []
         pairs = []
         previous_ref = previous_candidate = previous_error = None
@@ -491,6 +501,7 @@ def compare(args):
             except (OSError, ValueError, KeyError) as exc:
                 errors.append(f"Frame {i}: {exc}")
                 previous_ref = previous_candidate = previous_error = None
+                previous_ref_luma = previous_cand_luma = None
                 continue
             pairs.append((r, c))
             signed_error = a.astype(np.int16) - b.astype(np.int16)
@@ -499,6 +510,11 @@ def compare(args):
                       **scalar_metrics(difference, thresholds["pixel_delta"]), "motion_delta_error": None,
                       "ssim": None if args.no_ssim else ssim_luma(a, b)}
             temporal_error = None
+            ref_luma, cand_luma = luma(a), luma(b)
+            if previous_ref_luma is not None and previous_index == i - 1:
+                sample["moving_edge_sharpness_reference"] = moving_edge_sharpness(previous_ref_luma, ref_luma)
+                sample["moving_edge_sharpness_candidate"] = moving_edge_sharpness(previous_cand_luma, cand_luma)
+            previous_ref_luma, previous_cand_luma = ref_luma, cand_luma
             if previous_error is not None and previous_index == i - 1:
                 temporal_error = np.abs(signed_error - previous_error)
                 sample["motion_delta_error"] = float(np.mean(temporal_error, dtype=np.float64) / 510)
@@ -517,6 +533,8 @@ def compare(args):
             for scene in scenes:
                 if scene["start"] <= r["time"] < scene["end"]:
                     scene["samples"].append(sample)
+                    scene["_sharp_ref"].append(sample.get("moving_edge_sharpness_reference"))
+                    scene["_sharp_cand"].append(sample.get("moving_edge_sharpness_candidate"))
                     scene["_accumulator"] = per_pixel.copy() if scene["_accumulator"] is None else scene["_accumulator"] + per_pixel
                     scene["_count"] += 1
             previous_ref, previous_candidate, previous_error, previous_index = a, b, signed_error, i
@@ -529,8 +547,20 @@ def compare(args):
         report["regions"] = regions
 
         maps_dir = out / "error-maps"
+        blur_samples = None
+        try:
+            blur_samples = (load_json(args.candidate).get("render") or {}).get("motion_blur", {}).get("samples")
+        except (OSError, ValueError, AttributeError):
+            pass
+        warnings = report.setdefault("warnings", [])
         for scene in scenes:
             scene["summary"] = summarize(scene.pop("samples"))
+            scene["motion_sharpness"] = sharpness_verdict(scene.pop("_sharp_ref"), scene.pop("_sharp_cand"))
+            advice = sharpness_advice(scene["id"], scene["motion_sharpness"], blur_samples)
+            if advice:
+                scene["motion_sharpness"]["advice"] = advice
+                if args.spec:
+                    warnings.append(advice)
             accumulator, count = scene.pop("_accumulator"), scene.pop("_count")
             scene.pop("_middle", None)
             if accumulator is not None and count:
@@ -548,6 +578,30 @@ def compare(args):
                 ys, xs = np.unravel_index(np.argsort(mean_error, axis=None)[-1:], mean_error.shape)
                 scene["peak_mean_error"] = {"x": int(xs[0]), "y": int(ys[0]), "value_8bit": float(mean_error[ys[0], xs[0]])}
         report["scenes"] = scenes
+        # Fixed one-second windows localise motion-sharpness problems inside long scenes.
+        windows = {}
+        for sample in samples:
+            windows.setdefault(int(sample["time"] // 1.0), []).append(sample)
+        sharpness_windows = []
+        for key in sorted(windows):
+            verdict = sharpness_verdict([x.get("moving_edge_sharpness_reference") for x in windows[key]],
+                                        [x.get("moving_edge_sharpness_candidate") for x in windows[key]])
+            sharpness_windows.append({"start": float(key), "end": float(key + 1), **verdict})
+        report["motion_sharpness_windows"] = sharpness_windows
+        if not args.spec:
+            runs = []
+            for window in sharpness_windows:
+                if window["status"] in ("candidate-too-sharp", "candidate-too-soft"):
+                    if runs and runs[-1]["status"] == window["status"] and runs[-1]["end"] == window["start"]:
+                        runs[-1]["end"] = window["end"]
+                        runs[-1]["ratios"].append(window["ratio"])
+                    else:
+                        runs.append({"status": window["status"], "start": window["start"], "end": window["end"], "ratios": [window["ratio"]]})
+            for run in runs:
+                ratio = max(run["ratios"]) if run["status"] == "candidate-too-sharp" else min(run["ratios"])
+                advice = sharpness_advice(f"{run['start']:.0f}-{run['end']:.0f}s", {"status": run["status"], "ratio": ratio}, blur_samples)
+                if advice:
+                    warnings.append(advice)
 
         if len(samples) != last - first or (not partial and len(samples) != len(candidate["frames"])):
             errors.append(f"Incomplete decoded coverage: {len(samples)} valid pairs of {last - first}. Every frame is required.")
@@ -600,6 +654,7 @@ def compare(args):
             "exact_rgb_match": "All corresponding decoded RGB values match. This is not file-byte or alpha-channel equality.",
             "motion_delta_error": "Mean absolute difference between signed consecutive RGB changes divided by 510. Diagnostic temporal signal, not proof of true easing or object trajectories.",
             "ssim": "Mean structural similarity of BT.709 luma, 8x8 uniform window, 1 = identical. Diagnostic only; not gated.",
+            "motion_sharpness": "Per scene: mean 90th-percentile luma edge step inside pixels that moved since the previous frame, candidate / reference. Above 1.3 the render's moving edges are much harder (missing motion blur or soft edges); below 0.75 they are blurrier. Diagnostic warning, not gated.",
             "noise_floor": "Same metrics between the reference and its own delivery-codec round trip; gates allow limit + floor when measured.",
             "scenes": "Summaries per motion-spec scene (start <= time < end) plus a mean per-pixel error map for each scene.",
             "regions": "Boxes stay in source pixel coordinates. Evaluate samples where start <= frame.time < end.",
@@ -638,6 +693,7 @@ def compare(args):
                       "noise_floor_mean_mae": report.get("noise_floor", {}).get("summary", {}).get("mean_mae"),
                       "failed_gates": [g["name"] for g in report.get("gates", []) if not g["pass"]],
                       "worst_scenes": [s["id"] for s in sorted(report.get("scenes", []), key=lambda s: -(s["summary"]["mean_mae"] or 0))[:3]],
+                      "warnings": report.get("warnings", []),
                       "validity_error_count": len(errors)}, indent=2))
     return 2 if errors else 0 if report["within_tolerances"] else 1
 

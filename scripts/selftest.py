@@ -11,7 +11,9 @@ Checks, with known answers:
      noise floor passes; a partial render compares as partial; the font audit runs;
   3. diagnosis: a starter with a 3 px shift and a 2-frame delay is diagnosed as such;
   4. measurement: tracking the CTA title recovers its 13 px rise; colour sampling,
-     zoom sheets and easing fits run.
+     zoom sheets and easing fits run;
+  5. motion sharpness: a fast-moving shape rendered without motion blur is flagged
+     as too sharp against a motion-blurred reference (and the reverse as too soft).
 This verifies the tools on a synthetic fixture only; it says nothing about the
 fidelity of any particular reconstruction.
 """
@@ -110,6 +112,7 @@ def pipeline_test(work, browser):
                            "--spec", spec, "--regions", regions, "--noise-floor", expect=(0, 1)).stdout)
     check("compare: identical source vs its own MP4 is within tolerances (with codec floor)",
           result["verdict"] == "within_declared_tolerances", f"mean MAE {result['mean_mae']:.5f}, failed {result['failed_gates']}")
+    check("compare: no motion-sharpness warning for the same source", not result["warnings"], "; ".join(result["warnings"])[:160])
     check("compare: scene error maps written", all((work / "compare" / "error-maps" / f"{s}.png").is_file() for s in ("hook", "product", "cta")))
     run(SCRIPTS / "render_video.py", STARTER, "--reference", reference, "--out", work / "render-partial", "--frames", "60:75",
         "--motion-blur-samples", "4", "--no-font-audit", *env_browser)
@@ -160,6 +163,38 @@ def measurement_test(work, reference):
           background["median"]["hex"])
 
 
+SLIDER = """<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#f4f1ec}
+#shape{position:absolute;left:0;top:50px;width:120px;height:80px;border-radius:28px;background:#5b7cfa}
+</style></head><body><div id="shape"></div><script>
+const W=320,H=180,D=1, el=document.getElementById("shape");
+function seek(t){t=Math.min(D,Math.max(0,t)); el.style.transform="translateX("+(-120+440*t)+"px)";}
+window.anim={width:W,height:H,duration:D,loop:false,seek,pause(){}};
+seek(0); document.documentElement.dataset.ready="1";
+</script></body></html>"""
+
+
+def sharpness_test(work, env_browser):
+    (work / "slider").mkdir()
+    (work / "slider" / "index.html").write_text(SLIDER, encoding="utf-8")
+    frames = [{"index": i, "time": i / 30, "duration": 1 / 30, "file": f"frames/{i:06d}.png"} for i in range(30)]
+    (work / "slider.json").write_text(json.dumps({"schema_version": 1, "width": 320, "height": 180, "fps": "30/1",
+                                                  "duration": 1.0, "frames": frames}))
+    html = work / "slider" / "index.html"
+    run(SCRIPTS / "render_video.py", html, "--reference", work / "slider.json", "--out", work / "slider-sharp", "--no-font-audit", *env_browser)
+    run(SCRIPTS / "render_video.py", html, "--reference", work / "slider.json", "--out", work / "slider-blur", "--no-font-audit",
+        "--motion-blur-samples", "12", "--shutter-angle", "180", *env_browser)
+    sharp, blurred = work / "slider-sharp" / "frames.json", work / "slider-blur" / "frames.json"
+    too_sharp = json_tail(run(SCRIPTS / "compare_frames.py", blurred, sharp, "--out", work / "cmp-sharp", "--no-ssim", expect=(0, 1)).stdout)
+    check("sharpness: unblurred render vs motion-blurred reference flagged too sharp",
+          any("sharper" in w for w in too_sharp["warnings"]), "; ".join(too_sharp["warnings"])[:160])
+    too_soft = json_tail(run(SCRIPTS / "compare_frames.py", sharp, blurred, "--out", work / "cmp-soft", "--no-ssim", expect=(0, 1)).stdout)
+    check("sharpness: over-blurred render flagged too soft", any("softer" in w for w in too_soft["warnings"]),
+          "; ".join(too_soft["warnings"])[:160])
+    same = json_tail(run(SCRIPTS / "compare_frames.py", sharp, sharp, "--out", work / "cmp-same", "--no-ssim", expect=(0, 1)).stdout)
+    check("sharpness: identical renders give no warning", not same["warnings"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--keep", type=Path, help="keep all outputs in this new directory")
@@ -182,6 +217,7 @@ def main():
         reference, spec, regions, env_browser = pipeline_test(work, args.browser)
         diagnosis_test(work, reference, spec, regions, env_browser)
         measurement_test(work, reference)
+        sharpness_test(work, env_browser)
     except (RuntimeError, subprocess.CalledProcessError, KeyError, ValueError) as error:
         print(f"ERROR {error}", file=sys.stderr)
         FAILURES.append("unexpected error")
