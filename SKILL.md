@@ -1,166 +1,161 @@
 ---
 name: software-ad-motion
-description: Reconstruct software advertisements and product demos from reference videos into editable motion code and MP4; preserve composition, visible copy, exact timing, and motion, and compare all reference frames with the reconstruction. Use for software ad recreation, frame-by-frame matching, editable motion, and brand adaptation only when requested.
+description: Reconstruct software advertisements, product demos and other motion design from reference videos into editable motion code and MP4, matching the reference as closely as possible pixel by pixel; preserve composition, visible copy, exact timing and motion, measure positions/colours/easing from the frames, and compare every reference frame with the reconstruction. Use for software ad recreation, motion-design cloning, frame-by-frame matching, editable motion, and brand adaptation only when requested.
 ---
 # Software Ad Motion
 
-Rebuild the supplied software advertisement as editable scenes. Combine Motion2Code's visual reconstruction and deterministic timeline with Reanimate's measured property specification, easing fitting and correction loop. Treat the actual reference frames and timestamps as the primary evidence.
+Rebuild the supplied video as editable scenes that match it frame by frame. The actual reference frames and timestamps are the evidence; every position, colour, size, timing and easing should come from a measurement, not from a guess. Combine Motion2Code's visual reconstruction and deterministic timeline with Reanimate's measured property specification, easing fitting and correction loop.
 
-Use the bundled tools, not promises of visual perfection. A skill coordinates the agent and render tools; it does not recover hidden source layers, fonts, 3D models or audio stems automatically.
+A skill coordinates the agent and its tools; it does not recover hidden source layers, fonts, 3D models or audio stems automatically. Report what was measured and what was approximated.
 
 ## Defaults
 
-- **Input:** a local MP4/MOV/WebM/GIF or an accessible reference the user supplies. Resolve a named file through the user's file tools. If a link cannot be obtained, request the actual video while preparing the project.
+- **Input:** a local MP4/MOV/WebM/GIF or an accessible reference the user supplies. If a link cannot be obtained, request the actual video while preparing the project.
 - **Mode:** faithful reconstruction. Preserve visible copy, layout, branding, scene order, duration, opening, pauses and CTA unless the user asks to change them.
-- **Output:** editable motion source, rendered MP4 when supported, timestamped frame evidence and a comparison report. Do not build or deploy a website unless requested. An HTML animation is a renderable video scene, not a landing-page deliverable.
-- **Engine:** HTML/DOM + SVG with one deterministic `window.anim.seek(t)`. Use a paused GSAP timeline when available in the project; use pure frame-time functions when it is not. Preserve an established Remotion/Canvas/Three.js stack and provide a deterministic adapter if necessary. The bundled renderer directly supports the HTML contract only.
-- **Loop:** off. Reproduce an existing loop only if present or requested. Never invent an outro-to-intro transition or round away the last fraction of a second.
-- **Assets:** allow declared logos, fonts, screenshots, product recordings and textures. Keep their provenance and editability explicit. Never embed the full reference video, a full-frame PNG sequence, or a dense frame trace as a substitute for reconstructing motion.
-- **Audio:** preserve supplied/reference audio when the user requests matching audio; use an explicit audio input. Record what was copied, synthesized or replaced. Visual comparison does not verify music, voiceover, mix or sync.
-- **Iterations:** fix and recheck the largest evidenced divergence, up to five substantive rounds by default. Stop earlier when valid checks and visual review pass. At the limit, deliver the best result and list remaining differences; never lower tolerances silently.
+- **Output:** editable motion source, rendered MP4 when supported, timestamped frame evidence and a comparison report. An HTML animation here is a renderable video scene, not a website.
+- **Engine:** HTML/DOM + SVG with one deterministic `window.anim.seek(t)`. Use a paused GSAP timeline when available; pure frame-time functions otherwise. Preserve an established Remotion/Canvas/Three.js stack with a deterministic adapter. The bundled renderer drives the HTML contract.
+- **Loop:** off. Reproduce a loop only if present or requested. Never round away the last fraction of a second.
+- **Assets:** declared logos, fonts, screenshots, product recordings and textures are allowed; record provenance and editability. Never embed the full reference video, a full-frame PNG sequence or a dense frame trace as a substitute for reconstruction.
+- **Audio:** preserve supplied/reference audio when requested, via an explicit `--audio` input. Visual comparison does not verify sound.
+- **Iterations:** work scene by scene. Fix the largest measured divergence, re-render that scene, re-measure. Budget about five substantive rounds per scene; finish with one complete comparison. Never lower tolerances silently.
 
-Do not ask for confirmation of routine implementation choices. Ask only for missing information that materially changes the task, such as the missing reference video or an ambiguous requested product replacement. Continue all independent work first.
+Do not ask for confirmation of routine implementation choices. Ask only for information that materially changes the task (missing reference, ambiguous product replacement).
 
-## 1. Establish the reference and destination
+## Toolbox
 
-Read the destination project's instructions, assets and installed animation libraries. Record in `motion-spec.json`:
+Set `SKILL_DIR` to this file's directory. Python 3.10+, FFmpeg/ffprobe, numpy, Pillow, Playwright (`scripts/requirements.txt`). Run `python "$SKILL_DIR/scripts/selftest.py"` once in a new environment (about one minute).
 
-1. Source file, requested time range, dimensions, frame timestamps and duration.
-2. Mode: `faithful` or `adapted`, plus the exact intentional changes.
-3. Required deliverables and the existing stack.
-4. Asset inventory: supplied / extracted static crop / reconstructed / approximate / unavailable.
-5. Missing fonts, unreadable text or unavailable source assets, with their effect on fidelity.
+| Tool | Use it to |
+|---|---|
+| `analyze_video.py` | Decode every frame at its timestamp, with explicit colour conversion; contact sheets; cut candidates |
+| `inspect_frame.py` | Zoom into a region with pixel rulers: read small text, measure exact coordinates; `--candidate` shows reference / render / difference |
+| `sample_color.py` | Exact colours (point or box median, most frequent values); series of luma/opacity over frames for fades |
+| `track_element.py` | Measure an element's position/scale in every frame (subpixel template matching); series for easing; `--candidate` gives per-frame px error |
+| `fit_easing.py` | Fit cubic-Bezier (incl. After Effects Easy Ease) or a damped spring to a measured series |
+| `render_video.py` | Render at every reference timestamp; partial ranges, parallel workers, motion blur, supersampling, font audit, tagged MP4 |
+| `compare_frames.py` | Strict full comparison: gates, codec noise floor, SSIM, per-scene error maps, timeline, worst frames |
+| `diagnose_offsets.py` | Per scene: how many frames early/late, and how many px shifted (whole frame and regions) |
 
-For a selected time range, retain the mapping to the original video's time. Decode before trimming or use frame-accurate filtering; do not rely on keyframe-only stream-copy trimming. Keep the original unchanged. If no reference is supplied, prepare the project and request a clip; do not claim a reconstruction has been performed.
+## 1. Establish the reference
 
-Read `references/software-ad-workflow.md` for software-specific shot decomposition and the motion-spec structure. Read `references/runtime-and-verification.md` for command contracts and fidelity checks.
+Read the destination project's instructions, assets and animation libraries. Record in `motion-spec.json`: source file, time range, dimensions, timestamps, duration; mode (`faithful`/`adapted`) and intentional changes; deliverables and stack; asset inventory (supplied / static crop / reconstructed / approximate / unavailable); missing fonts or unreadable text and their effect.
 
-## 2. Inspect the video
+For a selected time range, keep the mapping to the original time. Decode before trimming (frame-accurate filtering, not keyframe stream copy). If no reference is supplied, prepare the project and request one; do not claim a reconstruction.
 
-Set `SKILL_DIR` to the absolute directory containing this file, wherever the skill is installed. Use Python 3.10+, FFmpeg/ffprobe, numpy, Pillow and Playwright. See `scripts/requirements.txt`. Prefer already installed dependencies and a system Chromium; avoid downloading a second browser unnecessarily.
+Read `references/software-ad-workflow.md` (shot decomposition, spec structure, fonts) and `references/runtime-and-verification.md` (command contracts, colour, metrics). If the ad looks like After Effects output (motion blur, Easy Ease, track mattes, glows), read `references/after-effects-to-web.md`.
+
+## 2. Study the video
 
 ```bash
 python "$SKILL_DIR/scripts/analyze_video.py" reference.mp4 --out work/study
 ```
 
-This creates `reference.json`, every source PNG at its original presentation timestamp, paginated contact sheets, candidate cuts and estimated colors. It does not perform OCR, identify fonts, infer layers or track objects automatically.
-
-- Open every contact-sheet page. Inspect the native PNGs for text, icons, spacing and color samples.
-- Treat cut and palette results as hints. Review rapid transitions and pauses; flashes can resemble cuts.
-- Measure each motion at its first changed frame, intermediate positions, overshoot and settled frame. Inspect all transition frames and all frames highlighted by comparison.
-- Preserve the source frame rate as a rational value and preserve actual timestamps for variable-frame-rate video. Do not treat index divided by nominal FPS as the source timeline when it is not.
-- Do not silently crop, resize, tone-map, omit a cursor, discard source frames or normalize audio offsets. Record intentional normalization as a separate working reference.
-
-The analyzer refuses HDR and non-square-pixel sources until a declared normalization is provided. It does not silently overwrite an existing study directory.
-
-## 3. Write the measured motion specification
-
-Complete `motion-spec.json` before substantial animation work. Use one entry per scene and one entry per animated property:
-
-- Scene start/end, transition overlap, camera transform and background.
-- Element ID, layer, type, text/asset, bounding box, transform origin and clipping.
-- Property, from/to values, start time, duration, easing, stagger and evidence frame indices.
-- Whether a value is measured, estimated, supplied or an intentional change.
-- Expected visible events: pointer click, tab change, panel arrival, number update, logo reveal, CTA entry.
-- Regions to verify separately: product UI, small text, logo, cursor and CTA.
-- Audio cues and their measured time, when audio is in scope.
-
-Mark unresolved observations instead of inventing legible text or fonts. Never replace small UI labels with decorative bars unless the source itself does so or the user requests simplification.
-
-For a measured one-dimensional trajectory, estimate an easing:
+- Check `decode_color` in the output. An untagged source is decoded with an assumed matrix (BT.709 for ≥720p); confirm with a known colour (white UI, brand colour) and override with `--assume-matrix` if needed. Wrong colour decoding shifts every hex value you measure.
+- Open every contact-sheet page for the overview. Then **zoom**, because image viewers downscale frames and hide small text and 1–2 px offsets:
 
 ```bash
-python "$SKILL_DIR/scripts/fit_easing.py" measurements.json --out work/easing.json
+python "$SKILL_DIR/scripts/inspect_frame.py" work/study/reference.json --frame 120 --grid 100 --out work/look/f120.png
+python "$SKILL_DIR/scripts/inspect_frame.py" work/study/reference.json --frame 120 --box 40,30,260,60 --out work/look/logo.png
 ```
 
-Supply at least four ordered `[time_ms, value]` samples. Fit one property/event at a time. Keep the actual curve parameters, fit error and evidence. A close fit does not prove the original easing implementation or spring parameters. Do not replace a fitted curve with a similarly named library preset without checking the trajectory.
+- Read colours with `sample_color.py` (never estimate hex values by eye, never use the palette bins as exact values).
+- Treat cut and palette results as hints; review fast transitions, flashes and holds frame by frame.
+- Preserve the source frame rate as a rational and the actual timestamps for VFR. Do not silently crop, resize, tone-map, drop frames or normalize audio offsets.
 
-## 4. Rebuild editable scenes
+## 3. Measure the motion specification
 
-Start from `assets/starter/index.html` or adapt the destination project. The starter is a small working example, not a design to impose on every ad.
+Complete `motion-spec.json` before substantial animation work: one entry per scene and per animated property (element, layer, box, transform origin, clipping; property, from/to, start, duration, easing, evidence frames; measured / estimated / supplied / intentional), plus visible events and regions to verify separately (product UI, small text, logo, cursor, CTA).
 
-- Give UI panels, typography, logos, pointers, effects and cameras separate named groups/components.
-- Keep source content, assets, palette, dimensions and animation parameters easy to change.
-- Place each scene and property at an absolute timestamp. Preserve overlaps and holds.
-- Reset state and derive each visual property from `t`; seeking backward or in arbitrary order must produce the same frame.
-- Use one clock. Pause GSAP and call its seek from the contract; explicitly seek any permitted video layer and await decoded readiness. Avoid wall-clock timers, uncontrolled CSS animation, real-time physics and unseeded randomness.
-- Load the exact available font and required assets before declaring readiness. Treat failed assets as errors. Disclose a font substitution rather than accepting fallback silently.
-- Rebuild UI content as editable elements when feasible. Mark any product footage or static crops as raster content; do not claim those internals are editable.
-- For original 3D or simulation-heavy effects, use source assets when available or document approximation. Do not assert the source shader/model has been recovered from pixels.
+Measure trajectories instead of reading them by eye:
 
-Expose:
+```bash
+python "$SKILL_DIR/scripts/track_element.py" work/study/reference.json --template-frame 140 \
+  --box 610,380,300,90 --frames 100:160 --scales 0.8:1.2:0.01 \
+  --out work/track/card.json --series-dir work/series/card --preview work/track/card.png
+python "$SKILL_DIR/scripts/fit_easing.py" work/series/card/cy.json --out work/easing/card-y.json
+python "$SKILL_DIR/scripts/sample_color.py" work/study/reference.json --frames 20:50 --box 600,300,6,6 \
+  --opacity-between "#0b1124" "#ffffff" --series work/series/title-opacity.json
+```
+
+- Pick a template box with visible detail in a settled frame. View the `--preview` sheet; drop frames listed as unreliable (hidden, blurred, reshaped).
+- Fit one property and one motion phase at a time; include peak and settle for overshoot. If `damped-spring` wins, implement the spring (stiffness/damping given) or its `css_linear`. Keep fit parameters, RMSE and evidence in the spec. A close fit does not prove the original implementation.
+- Mark unresolved observations instead of inventing text or fonts. Never replace legible UI labels with decorative bars.
+
+## 4. Build: still frames first, then motion
+
+Start from `assets/starter/index.html` or adapt the destination project.
+
+1. **Layout pass.** For each scene, choose a settled frame and make it match before animating: geometry, colours, typography, shadows, radii. Iterate with `render_video.py --frames N:N+1` and `inspect_frame.py --candidate` until the zoomed difference is only antialiasing.
+2. **Typography.** Identify and load the real font (see the font workflow in `references/software-ad-workflow.md`). The renderer audits which platform font draws each text node and warns on fallback; use `--strict-fonts` once fonts are settled.
+3. **Motion pass.** Place each property at its measured absolute time with its fitted easing. Preserve overlaps and holds.
+4. **Effects pass.** Motion blur (`--motion-blur-samples`), blur, glow, grain — only where observed.
+
+Implementation rules:
+
+- Separate named groups/components for panels, typography, logos, pointers, effects and cameras; camera motion separate from object motion; transform origins explicit.
+- Every visual property is a pure function of `t`; seeking in any order gives the same frame. One clock; no wall-clock timers, uncontrolled CSS animations, real-time physics or unseeded randomness.
+- Load fonts and assets before readiness; treat failures as errors.
+- Rebuild UI content as editable elements when feasible; mark raster crops/footage as raster.
 
 ```js
 window.anim = {
   width, height, duration,
-  seek(t) { /* every visible state is a pure function of seconds */ },
+  seek(t) { /* every visible state is a pure function of seconds; may return a Promise */ },
   pause() { /* stop preview playback */ }
 };
-// Set only after fonts, images, media and first-frame state are ready:
-document.documentElement.dataset.ready = "1";
+document.documentElement.dataset.ready = "1"; // after fonts, images, media, first frame
 ```
 
-Allow `seek` to return a promise for deterministic media decoding. With `?external=1`, disable preview playback completely. Keep playback controls outside the captured stage.
+With `?external=1`, disable preview playback. For hands-on tuning, the starter's preview accepts `?ref=path/to/reference.json` to overlay the reference in difference mode (keys `o`, space, arrows).
 
-## 5. Render and compare
+## 5. Render, compare, diagnose
 
 ```bash
 python "$SKILL_DIR/scripts/render_video.py" project/index.html \
-  --reference work/study/reference.json --out work/render-01 --mp4 output/ad.mp4
-
-python "$SKILL_DIR/scripts/compare_frames.py" \
-  work/study/reference.json work/render-01/frames.json \
-  --regions project/regions.json --out work/compare-01
+  --reference work/study/reference.json --out work/render-01 --workers 4
+python "$SKILL_DIR/scripts/compare_frames.py" work/study/reference.json work/render-01/frames.json \
+  --spec motion-spec.json --regions project/regions.json --noise-floor --out work/compare-01
+python "$SKILL_DIR/scripts/diagnose_offsets.py" work/study/reference.json work/render-01/frames.json \
+  --spec motion-spec.json --regions project/regions.json --out work/compare-01/offsets.json
 ```
 
-For audio, pass `--audio path/to/audio-or-reference-video` to the renderer. Confirm source audio alignment and inspect the encoded output; the visual report does not score sound.
+- Read `report.html`: the error timeline shows which scene to fix; each scene's mean error map shows *where* error persists (bright static areas = layout/colour/type; bright edges along a path = timing/trajectory); worst-frame pairs show *what*.
+- `diagnose_offsets.py` turns that into actions: "cta: 2 frames late" → move those keyframes 2 frames earlier; "hook-title dx=+3" → move it 3 px left. It is a diagnosis only; the comparison never shifts time or space.
+- `track_element.py --candidate` compares a single element's trajectory frame by frame in pixels.
+- `--noise-floor` measures what one H.264 pass alone changes on the reference and gates on *limit + floor*, so codec noise does not count as reconstruction error. It is reported separately and is an estimate.
+- While iterating, render and compare only the scene you changed (`--frames A:B` or `--start/--end`); such reports are marked `partial_` and never count as final.
+- For delivery, add `--mp4 output/ad.mp4` (tagged BT.709; `--audio` to mux sound), then analyze the MP4 in a new directory and compare it too.
 
-The renderer checks the animation contract and seek determinism, then captures every reference timestamp. It rejects dimension or duration mismatches. The bundled MP4 encoder handles constant-frame-rate timelines; for a variable-frame-rate source, retain timestamped frames and report the export limitation instead of silently resampling. Use a separately verified exporter if exact VFR delivery is required.
+Distinguish: (1) coverage valid, (2) exact decoded RGB equality, (3) within declared tolerances (state whether floor-adjusted), (4) human visual review, (5) encoded delivery checks. Never call an error metric a percentage of fidelity: MAE 0.02 is not "98 % identical".
 
-The comparator checks **native-resolution pairs at the same timestamps**, with no automatic shift, resizing or missing-frame exclusion. Its numeric gate uses explicitly stated tolerances and coverage checks. It outputs `report.json`, `report.html` and images of the worst differences. Read the report and view the images, including small important regions.
+## 6. Correct the worst causes, in this order
 
-Distinguish all of these:
+1. Missing/wrong assets, fonts, scene boundaries, layer order.
+2. Geometry, clipping, camera framing, alignment (error maps, `diagnose_offsets`, zoom).
+3. Event timing, stagger, trajectory, easing (`diagnose_offsets`, tracking, fits).
+4. Colours, shadows, blur, motion blur, grain (`sample_color`, zoom, SSIM).
 
-1. **Coverage valid:** every expected frame and timestamp is present with matching geometry.
-2. **Byte/pixel equality of decoded RGB:** exact equality of the compared frame data only, in the stated environment.
-3. **Within declared tolerances:** aggregate and regional error below chosen limits.
-4. **Human visual review:** typography, layout, motion character, transitions and product claims checked against the spec.
-5. **Encoded delivery:** final MP4 duration/frame count and audio checked separately from pre-encode PNGs.
+Keep each round's source and evidence in new directories. Use full-frame diagnostics and named regions: a matching background must not hide a wrong icon, CTA or small label.
 
-Never call an error metric a percentage of fidelity. An MAE of 0.02 is not "98% identical pixels." Motion-difference statistics are diagnostics, not proof that every easing or event matches.
-
-## 6. Correct the worst causes
-
-For each round, retain the prior source/version and evidence. Fix one or a small group of related causes:
-
-1. Missing/wrong assets, fonts, scene boundaries or layer ordering.
-2. Geometry, clipping, camera framing and alignment.
-3. Event timing, stagger, trajectory and easing.
-4. Colors, shadows, blur, grain and other effects.
-
-Re-render affected portions while iterating if useful, but perform the final comparison across the complete selected clip. Use full-frame diagnostics and named regions; a large matching background must not hide an incorrect icon, CTA or small text.
-
-For **adapted** mode, record changed words, branding, assets and aspect ratio. Evaluate preserved motion and layout separately. Report expected visual differences as intentional; do not report a whole-frame pixel-fidelity pass against a different brand.
+For **adapted** mode, record changed words, branding, assets and aspect ratio; evaluate preserved motion and layout separately; never report a whole-frame pixel pass against a different brand.
 
 ## 7. Deliver
 
-Save the editable project, final video and evidence in the destination requested by the user, using the environment's persistent artifact workflow when appropriate. Keep repository-backed projects in their existing repository.
-
-Report, in the user's language:
+Save the project, final video and evidence where the user asked. Report, in the user's language:
 
 - What was reconstructed and any intentional adaptation.
-- Source/output duration, dimensions, frame rate and compared frame coverage.
-- What actually ran: deterministic render, complete comparison, region checks, visual review, encoded-output checks and audio checks.
-- Residual differences and unavailable assets with clear reasons.
+- Duration, dimensions, frame rate and compared frame coverage.
+- What actually ran: deterministic render, complete comparison (absolute or floor-adjusted gates), region checks, font audit, visual review, encoded-output and audio checks.
+- Residual differences per scene with measured error and probable cause; unavailable assets and font substitutions.
 - How to edit the key content and animation parameters.
 
-Do not claim "pixel perfect" from a screenshot, an averaged metric, a contact sheet or a green runtime check. Do not imply a test on a synthetic fixture proves fidelity on a real customer ad.
+Do not claim "pixel perfect" from a screenshot, an average, a contact sheet or a green runtime check; reserve exactness for decoded-pixel equality that actually occurred. A self-test on the starter does not prove fidelity on a real ad.
 
 ## Supporting files
 
-- `references/software-ad-workflow.md`: scene/property spec, assets, camera, typography, UI and adaptation.
-- `references/runtime-and-verification.md`: dependencies, manifest, region format, strict comparison, exports and limits.
-- `references/upstream.md`: exact upstream revisions, retained ideas and intentional changes.
-- `references/licenses/`: original MIT notices for adapted upstream material.
-- `assets/starter/index.html`: deterministic, editable software-ad example with no CDN dependency.
-- `scripts/`: analysis, rendering, strict comparison and easing fitting.
+- `references/software-ad-workflow.md`: scene/property spec, typography and font identification, UI, regions, adaptation.
+- `references/after-effects-to-web.md`: translating After Effects/compositor behaviour (easing, springs, motion blur, mattes, blend modes, text units) to the web.
+- `references/runtime-and-verification.md`: dependencies, colour pipeline, manifests, renderer options, metrics, noise floor, exports and limits.
+- `references/upstream.md` and `references/licenses/`: upstream revisions and MIT notices.
+- `assets/starter/index.html`: deterministic editable example with a reference-overlay preview.
+- `scripts/`: the tools above, `motion_common.py` (shared helpers) and `selftest.py`.

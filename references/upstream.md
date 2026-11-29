@@ -22,5 +22,8 @@ Motion2Code source: `skills/motion2code/`. Reanimate source: `skills/reanimate/`
 - Keep rendering independent of a live website. Do not imply an MP4 contains inspectable CSS, a DOM, source shaders or source easing definitions.
 - Use explicit asset readiness and an offline-capable starter; avoid silent font fallback and mandatory CDN loads.
 - Support original-timestamp PNG reconstruction/verification for VFR, with an explicit limitation on the bundled MP4 export path.
+- Add explicit, recorded YUV<->RGB colour conversion (tagged BT.709 output) instead of FFmpeg's implicit BT.601 defaults.
+- Add measurement tools the upstream suites leave to visual estimation: native-resolution zoom with rulers, exact colour sampling, template tracking, timing/position offset diagnosis, spring fitting and After Effects easing presets.
+- Add a codec noise-floor estimate, partial iteration renders/comparisons, per-scene error maps, a font-fallback audit, motion blur by temporal supersampling and parallel rendering.
 
 The analysis and verification helpers are adapted/reimplemented for this contract. Metric limits and rendering limitations are documented in `runtime-and-verification.md`. Do not inherit upstream performance claims without reproducing them on the user's clip.

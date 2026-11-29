@@ -23,9 +23,31 @@ python -m pip install -r scripts/requirements.txt
 python -m playwright install chromium
 ```
 
-Instale FFmpeg e ffprobe e disponibilize a pasta ao agente como skill. Exemplo de pedido: "Use Software Ad Motion para reconstruir este vídeo em uma animação editável. Preserve os textos, a composição, os movimentos e o timing. Compare todos os frames."
+Instale FFmpeg e ffprobe e verifique as ferramentas (cerca de um minuto):
 
-A skill orienta a reconstrução de cenas pelo agente; os scripts analisam, renderizam e comparam. Não é um conversor autônomo de vídeo em código.
+```bash
+python scripts/selftest.py
+```
+
+Disponibilize a pasta ao agente como skill. No Claude Code, clone ou copie para `~/.claude/skills/software-ad-motion` (todos os projetos) ou `.claude/skills/software-ad-motion` (um projeto). Exemplo de pedido: "Use Software Ad Motion para reconstruir este vídeo em uma animação editável. Preserve os textos, a composição, os movimentos e o timing. Compare todos os frames."
+
+A skill orienta a reconstrução de cenas pelo agente; os scripts analisam, medem, renderizam e comparam. Não é um conversor autônomo de vídeo em código.
+
+## Ferramentas
+
+| Script | Função |
+|---|---|
+| `analyze_video.py` | Todos os frames nos timestamps originais, conversão de cor explícita (BT.709/BT.601), contact sheets, cortes candidatos |
+| `inspect_frame.py` | Zoom com régua em pixels; referência / render / diferença lado a lado |
+| `sample_color.py` | Cores exatas; séries de luminância ou opacidade para fades |
+| `track_element.py` | Posição/escala subpixel por frame; séries para easing; erro em px do render contra a referência |
+| `fit_easing.py` | Ajuste de cubic-bezier (inclui Easy Ease do After Effects) e de mola amortecida |
+| `render_video.py` | Render determinístico: trechos parciais, workers paralelos, motion blur, supersampling, auditoria de fonte, MP4 BT.709 com tags |
+| `compare_frames.py` | Comparação estrita, piso de ruído do codec, SSIM, mapas de erro por cena, linha do tempo, piores frames |
+| `diagnose_offsets.py` | Quantos frames adiantado/atrasado e quantos pixels deslocado, por cena e região |
+| `selftest.py` | Teste de ponta a ponta de todas as ferramentas no starter |
+
+O starter aceita `?ref=caminho/reference.json` para sobrepor a referência em modo diferença durante o ajuste. Veja também [After Effects → web](references/after-effects-to-web.md).
 
 ## Estudo de caso
 
