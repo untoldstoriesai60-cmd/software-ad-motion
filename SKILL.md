@@ -33,8 +33,8 @@ Set `SKILL_DIR` to this file's directory. Python 3.10+, FFmpeg/ffprobe, numpy, P
 | `track_element.py` | Measure an element's position/scale in every frame (subpixel template matching); series for easing; `--candidate` gives per-frame px error |
 | `fit_easing.py` | Fit cubic-Bezier (incl. After Effects Easy Ease) or a damped spring to a measured series |
 | `render_video.py` | Render at every reference timestamp; partial ranges, parallel workers, motion blur, supersampling, font audit, tagged MP4 |
-| `compare_frames.py` | Strict full comparison: gates, codec noise floor, SSIM, per-scene error maps, timeline, worst frames |
-| `diagnose_offsets.py` | Per scene: how many frames early/late, and how many px shifted (whole frame and regions) |
+| `compare_frames.py` | Strict full comparison: gates, codec noise floor, SSIM, per-scene error maps, timeline, worst frames, motion-blur (moving-edge sharpness) warnings |
+| `diagnose_offsets.py` | Per scene: how many frames early/late, how many px shifted (whole frame and regions), and whether moving edges are too sharp/soft |
 
 ## 1. Establish the reference
 
@@ -60,6 +60,7 @@ python "$SKILL_DIR/scripts/inspect_frame.py" work/study/reference.json --frame 1
 
 - Read colours with `sample_color.py` (never estimate hex values by eye, never use the palette bins as exact values).
 - Treat cut and palette results as hints; review fast transitions, flashes and holds frame by frame.
+- For every fast move and every large moving object, zoom into one mid-move frame and record in the spec whether edges are streaked/soft (motion blur, defocus) or crisp. Compositor-made ads usually have motion blur; browsers render none unless asked.
 - Preserve the source frame rate as a rational and the actual timestamps for VFR. Do not silently crop, resize, tone-map, drop frames or normalize audio offsets.
 
 ## 3. Measure the motion specification
@@ -88,7 +89,8 @@ Start from `assets/starter/index.html` or adapt the destination project.
 1. **Layout pass.** For each scene, choose a settled frame and make it match before animating: geometry, colours, typography, shadows, radii. Iterate with `render_video.py --frames N:N+1` and `inspect_frame.py --candidate` until the zoomed difference is only antialiasing.
 2. **Typography.** Identify and load the real font (see the font workflow in `references/software-ad-workflow.md`). The renderer audits which platform font draws each text node and warns on fallback; use `--strict-fonts` once fonts are settled.
 3. **Motion pass.** Place each property at its measured absolute time with its fitted easing. Preserve overlaps and holds.
-4. **Effects pass.** Motion blur (`--motion-blur-samples`), blur, glow, grain — only where observed.
+4. **Motion-blur pass (mandatory check).** Every scene with fast moves or large moving shapes must be checked: compare the scene's *moving-edge sharpness* (reported per scene/second by `compare_frames.py` and `diagnose_offsets.py`). If the render is more than 1.3× sharper than the reference, render with `--motion-blur-samples 12 --shutter-angle 180` (and soften hard shape edges, see `references/after-effects-to-web.md`); if it is below 0.75×, reduce blur. Re-check until the ratio is near 1. Without this, large objects look like they move in steps even when their timing is exact.
+5. **Effects pass.** Blur, glow, grain — only where observed.
 
 Implementation rules:
 
@@ -119,6 +121,7 @@ python "$SKILL_DIR/scripts/diagnose_offsets.py" work/study/reference.json work/r
   --spec motion-spec.json --regions project/regions.json --out work/compare-01/offsets.json
 ```
 
+- Read the **Warnings** first: moving-edge sharpness warnings name the seconds or scenes where motion blur is missing or excessive.
 - Read `report.html`: the error timeline shows which scene to fix; each scene's mean error map shows *where* error persists (bright static areas = layout/colour/type; bright edges along a path = timing/trajectory); worst-frame pairs show *what*.
 - `diagnose_offsets.py` turns that into actions: "cta: 2 frames late" → move those keyframes 2 frames earlier; "hook-title dx=+3" → move it 3 px left. It is a diagnosis only; the comparison never shifts time or space.
 - `track_element.py --candidate` compares a single element's trajectory frame by frame in pixels.
@@ -133,7 +136,8 @@ Distinguish: (1) coverage valid, (2) exact decoded RGB equality, (3) within decl
 1. Missing/wrong assets, fonts, scene boundaries, layer order.
 2. Geometry, clipping, camera framing, alignment (error maps, `diagnose_offsets`, zoom).
 3. Event timing, stagger, trajectory, easing (`diagnose_offsets`, tracking, fits).
-4. Colours, shadows, blur, motion blur, grain (`sample_color`, zoom, SSIM).
+4. Motion blur and edge softness of moving objects (sharpness warnings; `--motion-blur-samples`).
+5. Colours, shadows, blur, grain (`sample_color`, zoom, SSIM).
 
 Keep each round's source and evidence in new directories. Use full-frame diagnostics and named regions: a matching background must not hide a wrong icon, CTA or small label.
 
@@ -145,7 +149,7 @@ Save the project, final video and evidence where the user asked. Report, in the 
 
 - What was reconstructed and any intentional adaptation.
 - Duration, dimensions, frame rate and compared frame coverage.
-- What actually ran: deterministic render, complete comparison (absolute or floor-adjusted gates), region checks, font audit, visual review, encoded-output and audio checks.
+- What actually ran: deterministic render, complete comparison (absolute or floor-adjusted gates), region checks, font audit, motion-blur check, visual review, encoded-output and audio checks.
 - Residual differences per scene with measured error and probable cause; unavailable assets and font substitutions.
 - How to edit the key content and animation parameters.
 

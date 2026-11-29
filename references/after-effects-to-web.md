@@ -32,9 +32,20 @@ python "$SKILL_DIR/scripts/render_video.py" project/index.html --reference work/
   --out work/render-mb --motion-blur-samples 12 --shutter-angle 180
 ```
 
-- Use it only if the reference shows streaked edges on fast moves (zoom into a frame during the move).
+- Decide from measurements, not by eye: `compare_frames.py` (per scene and per second) and `diagnose_offsets.py` (per window) report the render's moving-edge sharpness relative to the reference. Above 1.3× the render is missing blur (or its edges are too hard); below 0.75× it is over-blurred. Large shapes moving several pixels per frame with crisp edges read as stepping/judder at 30 fps even with exact timing — that is the most common "the original feels smoother" complaint.
+- Start with 12 samples at 180°; raise the shutter angle (up to 360°) if the ratio stays above 1.3 after blur, lower it if it drops under 0.75.
 - Cost grows linearly with samples; combine with `--workers` and render only the affected scenes while tuning.
 - If only some layers are blurred in the source, apply blur per layer in the scene code instead (render that layer at sub-frame times or use a directional CSS/SVG blur).
+
+## Glass, translucent and soft shapes
+
+Product launch ads often float large glass/frosted or gradient "pebble" shapes. Two reconstruction mistakes make them look wrong and move harshly:
+
+- **Geometry.** These shapes are usually continuous-curvature blobs or superellipses ("squircles"), not polygons with small rounded corners. Trace the outline from a settled, zoomed frame with several points per side and build an SVG path with smooth cubic segments (or a superellipse with the measured exponent). A triangle or rectangle with `border-radius` reads as angular, especially while rotating. Check the silhouette with `inspect_frame.py --candidate` at the shape's widest frame; the difference map should not show bright corners.
+- **Edges.** Glass edges are soft: a thin light rim, a gradient falloff and refraction/blur of what is behind (`backdrop-filter: blur()` on HTML, or a blurred copy of the background clipped to the shape), not a dark 1 px stroke. Sample the rim and interior with `sample_color.py` along a line across the edge to get its width and colours. Hard dark strokes double the apparent edge contrast and make motion look stepped.
+- **Shading.** Use layered gradients measured at several points (rim highlight, body tint, inner shadow) rather than one flat tint; most of the "material" is in the first 10–20 px from the edge.
+- **Motion.** These shapes usually drift, rotate and scale slowly with motion blur on fast entrances. Track their centre and scale (`track_element.py --scales`) and fit the easing per phase; then run the motion-blur check above.
+- **Clipping/masks.** If a shape is clipped by a mask that is animated, verify the mask path is defined at every frame; a mask that fails or resets shows up as the shape's bounding box (a square/rectangle) for a few frames.
 
 ## Antialiasing and text rasterization
 

@@ -23,7 +23,7 @@ This technical comparison uses selected excerpts to illustrate motion, typograph
 - Reconstructs editable HTML/DOM/SVG scenes with a deterministic seek contract.
 - Renders at the source timestamps — whole clip or one scene, in parallel, with optional motion blur and supersampling — audits which font actually rendered each text node, and exports a tagged BT.709 MP4 for constant-frame-rate references.
 - Compares every frame and named regions against a codec noise floor; the HTML report has an error timeline, per-scene error maps and worst-frame differences.
-- Diagnoses *why* a scene is off: how many frames early or late, how many pixels shifted.
+- Diagnoses *why* a scene is off: how many frames early or late, how many pixels shifted, and whether moving objects lack the source's motion blur.
 - Iterates on the largest measured discrepancies rather than promising a pixel-perfect result.
 
 ## Install
@@ -97,8 +97,8 @@ python scripts/render_video.py project/index.html --reference work/study/referen
 | `track_element.py` | Subpixel position/scale per frame; series for easing; render-vs-reference px error |
 | `fit_easing.py` | Cubic-Bezier (incl. After Effects Easy Ease) and damped-spring fits |
 | `render_video.py` | Deterministic render: partial ranges, workers, motion blur, supersampling, font audit, tagged MP4 |
-| `compare_frames.py` | Strict comparison, codec noise floor, SSIM, scene error maps, timeline, worst frames |
-| `diagnose_offsets.py` | Frames early/late and pixel shift per scene and region |
+| `compare_frames.py` | Strict comparison, codec noise floor, SSIM, scene error maps, timeline, worst frames, missing/excess motion-blur warnings |
+| `diagnose_offsets.py` | Frames early/late, pixel shift and moving-edge sharpness per scene and region |
 | `selftest.py` | End-to-end check of all tools on the starter with known answers |
 
 Start with [the editable starter](assets/starter/index.html); open it with `?ref=path/to/reference.json` to overlay the reference in difference mode while tuning. See [runtime and verification contracts](references/runtime-and-verification.md), [the reconstruction workflow](references/software-ad-workflow.md) and [After Effects → web](references/after-effects-to-web.md).

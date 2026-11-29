@@ -73,6 +73,7 @@ For a real footage layer, map global time to that layer's local time, pause its 
 - Computes MAE (mean absolute RGB channel error / 255), the changed-pixel fraction at a stated channel threshold, exact RGB equality, temporal-difference error and luma SSIM (diagnostic, not gated).
 - Reports frame-level mean/worst/percentile statistics, named-region errors and, with `--spec`, per-scene summaries plus a **mean error map per scene** (`error-maps/<scene>.png`, heat map beside the scene's middle reference frame).
 - Draws an error-over-time chart and writes the worst frames (pair, 50 % overlay, difference heat map), spread across the clip; `--evidence-count` sets how many.
+- Measures **moving-edge sharpness**: in each frame, the 90th-percentile luma edge step among pixels that moved since the previous frame, for reference and candidate. Per scene and per second it reports candidate / reference; above 1.3 it warns that the render is too sharp in motion (missing motion blur or edges harder than soft/translucent source shapes), below 0.75 that it is too blurred. Warnings appear at the top of `report.html`, in `report.json` (`warnings`, `scenes[].motion_sharpness`, `motion_sharpness_windows`) and in the command output. It is a diagnostic, not a gate; windows with too little motion report `not-enough-motion`.
 - `--frames A:B` or a partial candidate gives a `partial_*` verdict that is never final.
 - Returns exit code 2 for setup/coverage errors, 1 for outside tolerances, 0 within tolerances.
 
@@ -84,7 +85,7 @@ An MAE of 0.02 means the average absolute RGB-channel difference divided by 255 
 
 ## Diagnosis
 
-`diagnose_offsets.py` estimates, per scene or window, the frame shift that best explains the candidate (searching ±`--max-shift` frames on thumbnails) and the residual pixel shift of the whole frame and of each active region (phase correlation at the best-matching pair). Static windows report `static-timing-undetermined`; a low phase-correlation peak means the content differs by more than a translation. `track_element.py --candidate` gives a per-frame pixel/scale error for a single element. Neither changes the comparison, which always uses the original time mapping and geometry.
+`diagnose_offsets.py` estimates, per scene or window, the frame shift that best explains the candidate (searching ±`--max-shift` frames on thumbnails) and the residual pixel shift of the whole frame and of each active region (phase correlation at the best-matching pair). Static windows report `static-timing-undetermined`; a low phase-correlation peak means the content differs by more than a translation. It also reports moving-edge sharpness per window (same metric as the comparator, on up to 12 full-resolution frame pairs). `track_element.py --candidate` gives a per-frame pixel/scale error for a single element. Neither changes the comparison, which always uses the original time mapping and geometry.
 
 ## Encoded video and sound
 

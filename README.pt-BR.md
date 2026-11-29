@@ -43,8 +43,8 @@ A skill orienta a reconstrução de cenas pelo agente; os scripts analisam, mede
 | `track_element.py` | Posição/escala subpixel por frame; séries para easing; erro em px do render contra a referência |
 | `fit_easing.py` | Ajuste de cubic-bezier (inclui Easy Ease do After Effects) e de mola amortecida |
 | `render_video.py` | Render determinístico: trechos parciais, workers paralelos, motion blur, supersampling, auditoria de fonte, MP4 BT.709 com tags |
-| `compare_frames.py` | Comparação estrita, piso de ruído do codec, SSIM, mapas de erro por cena, linha do tempo, piores frames |
-| `diagnose_offsets.py` | Quantos frames adiantado/atrasado e quantos pixels deslocado, por cena e região |
+| `compare_frames.py` | Comparação estrita, piso de ruído do codec, SSIM, mapas de erro por cena, linha do tempo, piores frames, aviso de motion blur ausente ou excessivo |
+| `diagnose_offsets.py` | Quantos frames adiantado/atrasado, quantos pixels deslocado e nitidez das bordas em movimento, por cena e região |
 | `selftest.py` | Teste de ponta a ponta de todas as ferramentas no starter |
 
 O starter aceita `?ref=caminho/reference.json` para sobrepor a referência em modo diferença durante o ajuste. Veja também [After Effects → web](references/after-effects-to-web.md).
