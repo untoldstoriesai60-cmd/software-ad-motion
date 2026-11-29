@@ -1,0 +1,147 @@
+<!doctype html>
+<!--
+  Software-ad starter; replace content, stage metadata and measured shot times.
+  Adapted from Motion2Code's deterministic seek contract and named SVG layers.
+  Copyright (c) 2026 Lovis Odin. See references/licenses/Motion2Code.txt.
+  No CDN or external assets. The reference ad is never embedded as the result.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Software ad starter</title>
+<link rel="icon" href="data:,">
+<style>
+  html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#0b1124; }
+  #stage { display:block; width:100vw; height:100vh; }
+  text { font-family:Arial,Helvetica,sans-serif; }
+</style>
+</head>
+<body>
+<svg id="stage" viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A three second software ad">
+  <defs>
+    <radialGradient id="ambient"><stop stop-color="#304a94"/><stop offset="1" stop-color="#0b1124"/></radialGradient>
+    <linearGradient id="accent" x2="1" y2="1"><stop stop-color="#8bb5ff"/><stop offset="1" stop-color="#6466ff"/></linearGradient>
+    <clipPath id="stage-clip"><rect id="clip-size" width="640" height="360"/></clipPath>
+  </defs>
+  <g clip-path="url(#stage-clip)">
+    <rect id="background" width="640" height="360" fill="#0b1124"/>
+    <ellipse id="ambient-glow" cx="320" cy="180" rx="390" ry="260" fill="url(#ambient)" opacity=".6"/>
+    <g id="brand">
+      <rect x="34" y="26" width="18" height="18" rx="5" fill="url(#accent)"/>
+      <path d="M39 35h8M43 31v8" stroke="#101a33" stroke-width="2" stroke-linecap="round"/>
+      <text x="60" y="40" fill="#e9eefc" font-size="14" font-weight="700">ORBIT</text>
+    </g>
+    <g id="hook">
+      <text x="320" y="142" text-anchor="middle" fill="#99b8ff" font-size="12" font-weight="700" letter-spacing="2.5">YOUR NEXT RELEASE</text>
+      <text x="320" y="197" text-anchor="middle" fill="#f5f7ff" font-size="44" font-weight="700" letter-spacing="-1.4">Ship with clarity.</text>
+      <text x="320" y="228" text-anchor="middle" fill="#a8b5d2" font-size="15">One place for your product's next chapter.</text>
+    </g>
+    <g id="product-ui">
+      <rect x="105" y="83" width="430" height="222" rx="15" fill="#030818" opacity=".5"/>
+      <rect x="105" y="77" width="430" height="222" rx="15" fill="#17233e" stroke="#38507b"/>
+      <path d="M105 118h430" stroke="#334765"/>
+      <circle cx="125" cy="98" r="4" fill="#fa8a92"/>
+      <circle cx="139" cy="98" r="4" fill="#ffcf83"/>
+      <circle cx="153" cy="98" r="4" fill="#7fd9ad"/>
+      <text x="180" y="103" fill="#b2c2e1" font-size="11">Workspace / Launch</text>
+      <text x="129" y="151" fill="#f5f7ff" font-size="18" font-weight="700">Ready for what is next.</text>
+      <text x="129" y="173" fill="#97a9ca" font-size="11">Your release, organized and in motion.</text>
+      <g id="task-one"><rect x="129" y="193" width="382" height="26" rx="6" fill="#233452"/><circle cx="145" cy="206" r="5" fill="#86c8b0"/><text x="160" y="210" fill="#d7e3f7" font-size="11">Product brief</text><text x="493" y="210" text-anchor="end" fill="#86c8b0" font-size="10">Done</text></g>
+      <g id="task-two"><rect x="129" y="227" width="382" height="26" rx="6" fill="#233452"/><circle cx="145" cy="240" r="5" fill="#8ba9ff"/><text x="160" y="244" fill="#d7e3f7" font-size="11">Release checklist</text><text x="493" y="244" text-anchor="end" fill="#a9bdff" font-size="10">Ready</text></g>
+      <rect x="129" y="269" width="382" height="5" rx="2.5" fill="#30425f"/>
+      <rect id="progress-fill" x="129" y="269" width="0" height="5" rx="2.5" fill="url(#accent)"/>
+    </g>
+    <g id="cta">
+      <text x="320" y="141" text-anchor="middle" fill="#99b8ff" font-size="12" font-weight="700" letter-spacing="2.5">MAKE IT HAPPEN</text>
+      <text x="320" y="187" text-anchor="middle" fill="#f5f7ff" font-size="36" font-weight="700" letter-spacing="-1">Your next chapter starts here.</text>
+      <g id="cta-button"><rect x="239" y="216" width="162" height="43" rx="10" fill="url(#accent)"/><text x="320" y="243" text-anchor="middle" fill="#101b34" font-size="14" font-weight="700">Start building →</text></g>
+      <text x="320" y="289" text-anchor="middle" fill="#8ea2c8" font-size="12">orbit.example</text>
+    </g>
+  </g>
+</svg>
+<script>
+(() => {
+  // Match these values and the shot ranges to the reference manifest.
+  const WIDTH = 640, HEIGHT = 360, DURATION = 3;
+  const SHOTS = { hook: [0, 1], product: [1, 2], cta: [2, 3] };
+  const elements = Object.fromEntries(["hook","product-ui","task-one","task-two","progress-fill","cta","cta-button","ambient-glow"].map(id => [id, document.getElementById(id)]));
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const progress = (t, from, to) => clamp((t - from) / (to - from));
+  const easeOut = p => 1 - Math.pow(1 - p, 3);
+  let currentTime = 0, raf = null, playStarted = 0, playFrom = 0;
+
+  function attributes(id, values) {
+    for (const [name, value] of Object.entries(values)) elements[id].setAttribute(name, value);
+  }
+
+  // Every property is recomputed from t. No cumulative transforms or unseeded random values.
+  function draw(time) {
+    const t = clamp(time, 0, DURATION);
+    const hookIn = easeOut(progress(t, 0, .34));
+    const hookOut = progress(t, .84, 1.08);
+    attributes("hook", {
+      opacity: hookIn * (1 - hookOut),
+      transform: "translate(0 " + (16 * (1 - hookIn) - 10 * hookOut) + ")"
+    });
+    const uiIn = easeOut(progress(t, .9, 1.25));
+    const uiOut = progress(t, 1.87, 2.12);
+    const scale = .92 + .08 * uiIn;
+    attributes("product-ui", {
+      opacity: uiIn * (1 - uiOut),
+      transform: "translate(320 190) scale(" + scale + ") translate(-320 -190)"
+    });
+    for (const [id, start] of [["task-one",1.14],["task-two",1.26]]) {
+      const p = easeOut(progress(t, start, start + .24));
+      attributes(id, {opacity:p, transform:"translate(" + (12 * (1 - p)) + " 0)"});
+    }
+    attributes("progress-fill", {width:382 * easeOut(progress(t, 1.38, 1.84))});
+    const ctaIn = easeOut(progress(t, 2, 2.35));
+    attributes("cta", {opacity:ctaIn, transform:"translate(0 " + (13 * (1 - ctaIn)) + ")"});
+    const buttonIn = easeOut(progress(t, 2.16, 2.48));
+    attributes("cta-button", {opacity:buttonIn});
+    attributes("ambient-glow", {cx:320 + 12 * progress(t, 0, DURATION)});
+    currentTime = t;
+  }
+
+  function pause() {
+    if (raf !== null) cancelAnimationFrame(raf);
+    raf = null;
+  }
+  function seek(t) { pause(); draw(t); }
+  function tick(now) {
+    // This is only the preview transport; the renderer calls seek(t) directly.
+    const t = Math.min(DURATION, playFrom + (now - playStarted) / 1000);
+    draw(t);
+    if (t < DURATION) raf = requestAnimationFrame(tick);
+    else raf = null;
+  }
+  function play(from = currentTime) {
+    pause();
+    playFrom = clamp(from, 0, DURATION);
+    playStarted = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
+
+  // A paused GSAP timeline can implement this same contract; keep all shots on one clock.
+  window.anim = {width:WIDTH, height:HEIGHT, duration:DURATION, loop:false, seek, pause, play, shots:SHOTS};
+  async function ready() {
+    document.getElementById("stage").setAttribute("viewBox", "0 0 " + WIDTH + " " + HEIGHT);
+    for (const id of ["background","clip-size"]) {
+      document.getElementById(id).setAttribute("width", WIDTH);
+      document.getElementById(id).setAttribute("height", HEIGHT);
+    }
+    await document.fonts.ready;
+    await Promise.all([...document.images].map(img => img.decode()));
+    draw(0);
+    const query = new URLSearchParams(location.search);
+    if (query.has("t")) seek(Number(query.get("t")));
+    document.documentElement.dataset.ready = "1";
+    if (!query.has("external") && !query.has("t")) play(0);
+  }
+  ready().catch(error => console.error(error));
+})();
+</script>
+</body>
+</html>
+

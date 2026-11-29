@@ -1,0 +1,15 @@
+interface:
+  display_name: Software Ad Motion
+  short_description: Recria anúncios de software a partir de vídeos
+  default_prompt: Use $software-ad-motion para reconstruir este anúncio de software
+    em uma animação editável e comparar o resultado quadro a quadro com o vídeo de
+    referência.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

@@ -1,0 +1,24 @@
+{
+  "source": "Glass reference supplied for private benchmark, attributed to Ramp",
+  "width": 910,
+  "height": 512,
+  "fps": 30,
+  "frames": 1009,
+  "duration_seconds": 33.63333333333333,
+  "pixel_threshold_8bit": 3,
+  "pre_encode": {
+    "mean_rgb_mae": 0.038987,
+    "max_rgb_mae": 0.182358,
+    "mean_pixels_over_threshold_fraction": 0.2995,
+    "exact_frames": 0,
+    "within_tolerances": false
+  },
+  "decoded_mp4": {
+    "mean_rgb_mae": 0.040269,
+    "max_rgb_mae": 0.183218,
+    "mean_pixels_over_threshold_fraction": 0.3264,
+    "exact_frames": 0,
+    "within_tolerances": false
+  },
+  "worst_pre_encode_frame": 86
+}
